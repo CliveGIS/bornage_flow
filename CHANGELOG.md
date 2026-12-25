@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.0
+- Étape 8 : ZIP allégé. Il contient seulement le projet, ses couches et les boutons de terrain, avec une compression maximale ; les fichiers d'origine (DAT, Excel, DXF, SHP) restent sur l'ordinateur. QField : bouton « Jour » pour le rapport du jour, à copier dans un message. Barre d'avancement : QGIS reste fluide pendant les traitements longs. Code réorganisé : un fichier par étape.
+
+## 1.20.0
+- Étape 7 : groupe des titres et bornes existants (SHP) pour consulter les riverains, sur ordinateur et dans QField.
+
 ## 1.19.1
 - Textes de l'interface raccourcis et unifiés (« titref » partout). Étape 8 : rappel de récupérer d'abord les saisies des téléphones.
 

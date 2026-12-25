@@ -4,6 +4,8 @@ import csv
 import os
 import re
 
+from .textfile import read_text
+
 
 class TableError(Exception):
     pass
@@ -56,17 +58,6 @@ def _is_csv(path):
     return os.path.splitext(path)[1].lower() in (".csv", ".txt", ".tsv")
 
 
-def _read_csv_text(path):
-    with open(path, "rb") as fh:
-        raw = fh.read()
-    for enc in ("utf-8-sig", "cp1252", "latin-1"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    raise TableError("Encodage du fichier non reconnu.")
-
-
 def _open_ogr(path):
     """Ouvre un classeur via OGR en forçant la 1re ligne comme noms de colonnes.
 
@@ -111,7 +102,7 @@ def _cell(v):
 
 def read_table(path, sheet=None):
     if _is_csv(path):
-        text = _read_csv_text(path)
+        text = read_text(path)
         try:
             dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t|")
         except csv.Error:

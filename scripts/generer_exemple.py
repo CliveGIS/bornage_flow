@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Régénère bornage_flow/exemple : données FICTIVES pour essayer le plugin (nécessite openpyxl).
+"""Régénère bornage_flow/exemple : données FICTIVES pour essayer le plugin (nécessite openpyxl et GDAL).
 
 Usage : python3 scripts/generer_exemple.py
 """
@@ -10,6 +10,7 @@ import random
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
+from osgeo import ogr, osr
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bornage_flow", "exemple")
 COLS, ROWS, FIRST = 8, 5, 2001
@@ -100,6 +101,51 @@ def dxf(path, pts, rnd):
         fh.write("\n".join(out) + "\n")
 
 
+def riverains(folder, pts):
+    """Titres et bornes existants autour de la zone : ils partagent les limites extérieures des parcelles."""
+    os.makedirs(folder, exist_ok=True)
+    out, titles, points = {}, [], {}
+    for c in range(COLS + 1):                               # bande nord
+        out["n", c] = (round(pts[0, c][1] + 14, 2), round(pts[0, c][2] + 125, 2))
+    for r in range(ROWS + 1):                               # bandes ouest et est
+        out["o", r] = (round(pts[r, 0][1] - 130, 2), round(pts[r, 0][2] + 8, 2))
+        out["e", r] = (round(pts[r, COLS][1] + 135, 2), round(pts[r, COLS][2] - 6, 2))
+
+    def add(ring):
+        titles.append((f"{1201 + len(titles)}/K", ring))
+        for xy in ring:
+            points.setdefault(xy, f"K{len(points) + 1}")
+
+    def edge(r, c):
+        return pts[r, c][1:]
+
+    for c in range(0, COLS, 2):
+        add([out["n", c], out["n", c + 2], edge(0, c + 2), edge(0, c + 1), edge(0, c)])
+    for a, b in ((0, 2), (2, ROWS)):
+        add([out["o", a]] + [edge(r, 0) for r in range(a, b + 1)] + [out["o", b]])
+        add([edge(r, COLS) for r in range(a, b + 1)] + [out["e", b], out["e", a]])
+
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(26191)
+    driver = ogr.GetDriverByName("ESRI Shapefile")
+    for name, field, geom, rows in (
+            ("titres", "titref", ogr.wkbPolygon,
+             [(t, "POLYGON((" + ",".join(f"{x} {y}" for x, y in ring + ring[:1]) + "))") for t, ring in titles]),
+            ("bornes", "name", ogr.wkbPoint, [(n, f"POINT({x} {y})") for (x, y), n in points.items()])):
+        path = os.path.join(folder, name + ".shp")
+        if os.path.exists(path):
+            driver.DeleteDataSource(path)
+        ds = driver.CreateDataSource(path)
+        layer = ds.CreateLayer(name, srs, geom, ["ENCODING=UTF-8"])
+        layer.CreateField(ogr.FieldDefn(field, ogr.OFTString))
+        for value, wkt in rows:
+            f = ogr.Feature(layer.GetLayerDefn())
+            f.SetField(0, value)
+            f.SetGeometry(ogr.CreateGeometryFromWkt(wkt))
+            layer.CreateFeature(f)
+        ds = None
+
+
 def main():
     rnd = random.Random(12)
     pts = nodes(rnd)
@@ -114,6 +160,7 @@ def main():
     write_xlsx(os.path.join(m1, "etat_juridique_1.xlsx"), HEADERS, [r for r in rows if r[0] < FIRST + 18])
     write_xlsx(os.path.join(m2, "etat_juridique_2.xlsx"), HEADERS, [r for r in rows if r[0] < FIRST + 36])
     dxf(os.path.join(m1, "plan.dxf"), pts, rnd)
+    riverains(os.path.join(OUT, "existant"), pts)
 
 
 if __name__ == "__main__":

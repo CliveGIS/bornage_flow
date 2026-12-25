@@ -16,7 +16,7 @@ BornageFlow prépare, suit et met à jour les opérations de bornage au Maroc : 
 | **Relier** | Les Excel « légible » et « état juridique » se joignent par numéro. Les doublons sont supprimés. |
 | **Voir** | Couleurs par statut, décompte dans la légende, étiquette complète sur chaque parcelle. |
 | **Enrichir** | Le plan DXF dit ce que contient chaque parcelle : `1 PUITS + 1 SENTIER`. |
-| **Partir sur le terrain** | Un clic crée le ZIP pour QField : formulaire dans le bon ordre, recherche par numéro, lien Apple Maps. |
+| **Partir sur le terrain** | Un clic crée un ZIP léger pour QField : formulaire dans le bon ordre, recherche par numéro, rapport du jour, lien Apple Maps. |
 | **Tracer** | Chaque changement de statut est daté tout seul, avec l'historique. |
 | **Continuer** | La livraison suivante s'ajoute au travail existant. Statuts, observations et téléphones sont conservés. |
 
@@ -38,6 +38,7 @@ Installation manuelle : téléchargez `bornage_flow-<version>.zip`, puis *Extens
 | **Excel « légible »** | 2 | Une colonne avec les numéros de parcelles |
 | **Excel « état juridique »** | 3, facultatif | `titref`, puis vos colonnes : nom, prénom, téléphone… |
 | **DXF** | 5, facultatif | Plan parcellaire |
+| **SHP de l'existant** | 7, facultatif | Titres (polygones, champ `titref`) et bornes (points, champ `name`) |
 
 La seule règle : le même numéro, le **titref**, dans tous les fichiers.
 
@@ -51,7 +52,7 @@ La seule règle : le même numéro, le **titref**, dans tous les fichiers.
 | 4 | Étiquette | Les champs affichés sur la carte |
 | 5 | DXF | Plan nettoyé et contenu de chaque parcelle |
 | 6 | Détails | Trois couches pour dessiner les découvertes du terrain |
-| 7 | Fonds | Images satellite Google, Bing et Esri |
+| 7 | Existant et fonds | Titres et bornes des riverains, images satellite Google, Bing et Esri |
 | 8 | QField | Projet enregistré et ZIP prêt pour les téléphones |
 
 Tout est expliqué dans le **guide d'utilisation** : options, structure des fichiers, téléphone, livraison suivante, problèmes fréquents. Il s'ouvre depuis le plugin, sans Internet : **Aide → Guide d'utilisation** ([source](bornage_flow/aide/guide.html)).
@@ -65,9 +66,9 @@ Vous êtes développeur ? Ajouter une étape demande un fichier dans `core/` et 
 ```
 bornage_flow/      le plugin
   core/            le métier : un module par sujet, sans fenêtre
-  ui/              la fenêtre et ses onglets
+  ui/              la fenêtre ; un fichier par onglet dans ui/steps/
   styles/          les styles QGIS (QML), modifiables sans coder
-  qfield/          la recherche par numéro sur téléphone
+  qfield/          les boutons « N° » et « Jour » sur téléphone
   aide/            le guide d'utilisation
   exemple/         les données fictives
 tests/             le parcours complet, rejoué automatiquement

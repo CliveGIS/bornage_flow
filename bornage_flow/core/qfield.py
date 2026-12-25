@@ -7,15 +7,17 @@ Règles appliquées :
     (l'original n'est jamais modifié) ;
   * GeoPackage : copie par l'API de sauvegarde SQLite. QGIS les ouvre en mode WAL : les dernières saisies
     peuvent n'exister que dans le fichier « -wal », une simple copie du .gpkg les perdrait ;
-  * tout le dossier est compressé, sous-dossiers compris, sauf les fichiers temporaires et les ZIP déjà créés ici ;
+  * ZIP léger : le projet, le bouton de recherche et les fichiers des couches du projet, rien d'autre. Les DAT, Excel,
+    DXF, SHP… du dossier restent sur l'ordinateur ; les GeoPackage sont compactés avant la compression ;
   * recherche : titref est le nom d'affichage des Parcelles et un petit plugin QField (projet.qml, à côté du projet)
-    ajoute le bouton « N° » ;
+    ajoute les boutons « N° » (recherche) et « Jour » (rapport du jour) ;
   * projet en première position dans le ZIP : QField ouvre le premier .qgs/.qgz qu'il rencontre.
 """
 import json
 import os
 import shutil
 import sqlite3
+import sys
 import tempfile
 import zipfile
 from contextlib import closing
@@ -24,10 +26,14 @@ from qgis.core import QgsDataProvider, QgsMapLayer, QgsProject
 from qgis.PyQt.QtCore import QUrl, QUrlQuery
 
 from .compat import enum
-from .constants import BACKUP_DIR, DETAILS_GROUP, DXF_NAME, F_DATE, F_STATUT, F_TEL, F_TITREF
+from .constants import (
+    BACKUP_DIR, DEFAULT_STATUT, DETAILS_GROUP, DXF_NAME, EXISTANT_GROUP, F_DATE, F_LEGIBLE, F_OBS, F_STATUT, F_TEL,
+    F_TITREF, STATUT_COLORS, STATUTS,
+)
 from .joiner import _ensure_fields
 from .layers import LayerError, find_parcelles, is_phone_field, persist_style, setup_form, setup_point_form
 from .log import log_ignored
+from .progress import phase, pulse, track
 from .tracking import ensure_date_field
 from .styles import ensure_retour_rule, get_label_map
 
@@ -36,15 +42,15 @@ SQLITE_EXT = (".gpkg", ".sqlite")
 ZIP_SUFFIX = "_QField.zip"
 _JUNK_EXT = ("-wal", "-shm", "-journal", ".lock", ".tmp", ".bak", "~")
 _JUNK_NAMES = ("thumbs.db", "desktop.ini", ".ds_store")
-PLUGIN_QML = os.path.join(os.path.dirname(os.path.dirname(__file__)), "qfield", "recherche_parcelle.qml")
-PLUGIN_MARK = "// BornageFlow : recherche"
+PLUGIN_QML = os.path.join(os.path.dirname(os.path.dirname(__file__)), "qfield", "terrain.qml")
+PLUGIN_MARK = "// BornageFlow"
 _FORBIDDEN = '\\/:*?"<>|'
 _ONLINE = ("wms", "wfs", "oapif", "wcs", "arcgismapserver", "arcgisfeatureserver", "vectortile", "xyzvectortiles")
 
 
 class PackageResult(object):
     def __init__(self, project_path, zip_path, n_files, size, copied, warnings, tel_created,
-                 search_button):
+                 search_button, left_out):
         self.project_path = project_path
         self.zip_path = zip_path
         self.n_files = n_files
@@ -53,6 +59,7 @@ class PackageResult(object):
         self.warnings = warnings
         self.tel_created = tel_created
         self.search_button = search_button
+        self.left_out = left_out            # fichiers du dossier non envoyés (chemins relatifs)
 
 
 # ------------------------------------------------------------------ chemins
@@ -172,8 +179,18 @@ def folder_files(folder):
     return out
 
 
-def folder_size(folder):
-    return sum(os.path.getsize(os.path.join(folder, f)) for f in folder_files(folder))
+def layers_size():
+    """Taille des fichiers des couches du projet, avant compression."""
+    return sum(os.path.getsize(f) for f in {f for _lyr, path in _sort_layers()[0] for f in _companions(path)})
+
+
+def field_files(folder, filename):
+    """Le strict nécessaire pour QField : projet (en premier), bouton de recherche, fichiers des couches."""
+    rels = {_rel(f, folder) for _lyr, path in _sort_layers()[0] if _inside(path, folder) for f in _companions(path)}
+    plugin = os.path.splitext(filename)[0] + ".qml"
+    if os.path.isfile(os.path.join(folder, plugin)):
+        rels.add(plugin)
+    return [filename] + sorted(rels - {filename}, key=str.casefold)
 
 
 # ------------------------------------------------------------------ copie
@@ -192,7 +209,7 @@ def _copy(src, dst):
     with closing(sqlite3.connect(src, timeout=10)) as a:
         if hasattr(a, "backup"):                        # Python 3.7+
             with closing(sqlite3.connect(dst)) as b:
-                a.backup(b)
+                a.backup(b, pages=2000, progress=pulse)
                 b.execute("PRAGMA journal_mode=DELETE")  # un seul fichier, sans -wal ni -shm
             return
         busy = a.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
@@ -302,8 +319,8 @@ def _setup_search(parcelles):
     Retourne un avertissement si d'autres couches contiennent aussi des parcelles, sinon ''."""
     prj = QgsProject.instance()
     searchable = enum(QgsMapLayer, "LayerFlag", "Searchable")
-    details = prj.layerTreeRoot().findGroup(DETAILS_GROUP)
-    others = [n.layer() for n in details.findLayers()] if details is not None else []
+    groups = [prj.layerTreeRoot().findGroup(g) for g in (DETAILS_GROUP, EXISTANT_GROUP)]
+    others = [n.layer() for g in groups if g is not None for n in g.findLayers()]
     others += prj.mapLayersByName("Bornes") + prj.mapLayersByName(DXF_NAME)
     old = [lyr for lyr in find_parcelles(F_STATUT) if parcelles is not None and lyr.id() != parcelles.id()]
     others += old
@@ -319,20 +336,26 @@ def _setup_search(parcelles):
 
 
 def _write_search_plugin(project_path, lyr):
-    """Écrit le plugin QField de recherche à côté du projet. Retourne un avertissement, ou ''."""
+    """Écrit le plugin QField (« N° » et « Jour ») à côté du projet. Retourne un avertissement, ou ''."""
     if lyr is None:
         return ""
     path = os.path.splitext(project_path)[0] + ".qml"
     if os.path.exists(path):
         with open(path, encoding="utf-8", errors="replace") as fh:
             if not fh.read(200).startswith(PLUGIN_MARK):    # style ou plugin de l'utilisateur : jamais écrasé
-                return (f"« {os.path.basename(path)} » existe déjà : le bouton de recherche « N° » n'a pas été ajouté. "
-                        "Renommez ce fichier puis relancez.")
+                return (f"« {os.path.basename(path)} » existe déjà : les boutons « N° » et « Jour » n'ont "
+                        "pas été ajoutés. Renommez ce fichier puis relancez.")
     labels = get_label_map(lyr)
     numbers = [str(v) for v in lyr.uniqueValues(lyr.fields().indexOf(F_TITREF)) if v]
+    has_legible = lyr.fields().indexOf(F_LEGIBLE) >= 0
     config = {"layerId": lyr.id(), "layerName": lyr.name(), "field": F_TITREF,
               "ownerFields": [labels[k] for k in ("prenom", "nom") if labels.get(k)],
-              "digits": bool(numbers) and all(n.isdigit() for n in numbers)}
+              "digits": bool(numbers) and all(n.isdigit() for n in numbers),
+              "project": os.path.splitext(os.path.basename(project_path))[0],
+              "dateField": F_DATE, "statusField": F_STATUT, "noteField": F_OBS,
+              "legibleField": F_LEGIBLE if has_legible else "", "defaultStatus": DEFAULT_STATUT,
+              "statuses": [{"value": v, "label": label, "color": STATUT_COLORS.get(v, "")}
+                           for label, v in STATUTS if v != DEFAULT_STATUT]}
     with open(PLUGIN_QML, encoding="utf-8") as fh:
         code = fh.read()
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
@@ -340,21 +363,45 @@ def _write_search_plugin(project_path, lyr):
     return ""
 
 
+def _compact(path):
+    """Retire l'espace vide laissé dans un GeoPackage par les suppressions et les mises à jour (copie du ZIP)."""
+    try:
+        with closing(sqlite3.connect(path)) as db:
+            db.set_progress_handler(pulse, 20000)
+            db.execute("VACUUM")
+    except sqlite3.Error:               # sans gravité : la copie reste valable, seulement plus grosse
+        log_ignored("(core/qfield.py)")
+
+
+def _add(archive, path, rel):
+    """Ajoute un fichier au ZIP par morceaux, pour garder la fenêtre réactive."""
+    info = zipfile.ZipInfo.from_file(path, rel)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    if sys.version_info >= (3, 7):
+        info._compresslevel = archive.compresslevel     # ZipFile.open n'applique pas le niveau de l'archive
+    with open(path, "rb") as src, archive.open(info, "w") as dst:
+        for block in iter(lambda: src.read(1 << 20), b""):
+            dst.write(block)
+            pulse()
+
+
 def _write_zip(folder, rels, zip_path):
     """Écrit l'archive à part, la contrôle, puis remplace l'ancienne : jamais de ZIP à moitié écrit."""
     part = zip_path + ".tmp"
     tmp = tempfile.mkdtemp(prefix="bornageflow_")
+    best = {"compresslevel": 9} if sys.version_info >= (3, 7) else {}
     try:
-        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
-            for i, rel in enumerate(rels):
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, **best) as z:
+            for i, rel in enumerate(track(rels, "Création du ZIP", len(rels))):
                 src = os.path.join(folder, rel)
                 if _is_sqlite(src):
                     snap = os.path.join(tmp, f"{i}.gpkg")
                     _copy(src, snap)
-                    z.write(snap, rel)
+                    _compact(snap)
+                    _add(z, snap, rel)
                     os.remove(snap)
                 else:
-                    z.write(src, rel)
+                    _add(z, src, rel)
         with zipfile.ZipFile(part) as z:
             bad = z.testzip()
         if bad:
@@ -370,7 +417,7 @@ def _write_zip(folder, rels, zip_path):
 
 
 def build(folder, name, parcelles=None):
-    """Enregistre le projet dans `folder` puis compresse tout le dossier.
+    """Enregistre le projet dans `folder` puis crée le ZIP léger pour QField.
 
     parcelles : couche de travail, utilisée par la recherche « N° » ; déduite du projet si absente."""
     if not folder or not os.path.isdir(folder):
@@ -383,20 +430,23 @@ def build(folder, name, parcelles=None):
         raise LayerError("Le projet est vide : faites d'abord l'étape 1.")
     _check_edits()
 
+    phase("Vérification des couches")
     copied = _bring_inside(folder)
     if parcelles is None or parcelles.fields().indexOf(F_STATUT) < 0:
         parcelles = next(iter(find_parcelles(F_STATUT)), None)
     several = _setup_search(parcelles)
     tel_created = _prepare_form()
     _relative_paths(prj)
+    phase("Enregistrement du projet")
     path = os.path.join(folder, filename)
     if not prj.write(path):
         raise LayerError(f"Enregistrement du projet impossible : {prj.error()}")
 
     notice = _write_search_plugin(path, parcelles)
-    rels = [filename] + [f for f in folder_files(folder) if f.lower() != filename.lower()]
+    rels = field_files(folder, filename)
+    left_out = sorted(set(folder_files(folder)) - set(rels), key=str.casefold)
     zip_path = zip_path_for(folder, filename)
     _write_zip(folder, rels, zip_path)
     return PackageResult(path, zip_path, len(rels), os.path.getsize(zip_path), copied,
                          _sort_layers()[1] + [w for w in (several, notice) if w],
-                         tel_created, not notice)
+                         tel_created, not notice, left_out)

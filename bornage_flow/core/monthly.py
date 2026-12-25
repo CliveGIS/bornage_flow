@@ -23,6 +23,7 @@ from .layers import (
     write_bornes,
 )
 from .qfield import _copy, layer_file
+from .progress import chunks, track
 from .tables import norm_id
 from .tracking import ensure_date_field
 
@@ -118,7 +119,7 @@ def update(layer, result):
     for f in layer.getFeatures():
         existing[norm_id(f[F_TITREF])].append((f.id(), f.geometry()))
     moved, added = {}, []
-    for p in result.parcelles:
+    for p in track(result.parcelles, "Comparaison des parcelles", len(result.parcelles)):
         geom = polygon(p)
         if geom is None:
             res.skipped.append(p.titref)
@@ -137,10 +138,12 @@ def update(layer, result):
     res.n_absent = sum(len(v) for v in existing.values())
 
     pr = layer.dataProvider()
-    if moved and not pr.changeGeometryValues(moved):
-        raise LayerError("Mise à jour des géométries impossible (couche en lecture seule ?).")
-    if added and not pr.addFeatures(added)[0]:
-        raise LayerError("Ajout des nouvelles parcelles impossible (couche en lecture seule ?).")
+    for part in chunks(moved.items(), "Mise à jour des limites"):
+        if not pr.changeGeometryValues(dict(part)):
+            raise LayerError("Mise à jour des géométries impossible (couche en lecture seule ?).")
+    for part in chunks(added, "Ajout des nouvelles parcelles"):
+        if not pr.addFeatures(part)[0]:
+            raise LayerError("Ajout des nouvelles parcelles impossible (couche en lecture seule ?).")
     res.n_moved, res.n_added = len(moved), len(added)
     setup_form(layer)
     persist_style(layer)

@@ -60,7 +60,7 @@ th{font-weight:600;color:var(--soft)}
 <a href="#e4">4. Étiquette</a>
 <a href="#e5">5. DXF</a>
 <a href="#e6">6. Détails</a>
-<a href="#e7">7. Fonds de carte</a>
+<a href="#e7">7. Existant et fonds</a>
 <a href="#e8">8. QField</a>
 <b>Terrain et suivi</b>
 <a href="#terrain">Sur le téléphone</a>
@@ -89,6 +89,7 @@ th{font-weight:600;color:var(--soft)}
 <li>Étape 2 : choisissez <code>mois_1/legible_1.xlsx</code>, puis <b>Joindre</b>.</li>
 <li>Étape 3 : choisissez <code>mois_1/etat_juridique_1.xlsx</code>, puis <b>Joindre</b>.</li>
 <li>Étape 5 : choisissez <code>mois_1/plan.dxf</code>, puis cliquez sur les trois boutons, de haut en bas.</li>
+<li>Étape 7 : choisissez <code>existant/titres.shp</code> et <code>existant/bornes.shp</code>, puis <b>Ajouter l'existant cadastral</b>.</li>
 <li>Étape 8 : <b>Enregistrer le projet et créer le ZIP</b>. Il est prêt pour le téléphone.</li>
 </ol>
 <p>Pour voir ce qui se passe à la <a href="#livraison">livraison suivante</a>, changez le statut de quelques parcelles, enregistrez, puis recommencez les étapes 1 à 3 avec les fichiers de <code>mois_2</code>.</p>
@@ -100,6 +101,7 @@ th{font-weight:600;color:var(--soft)}
 <tr><td><b>Excel « légible »</b></td><td>2</td><td>Oui, pour les couleurs et l'étiquette</td><td>Les numéros des parcelles à borner</td></tr>
 <tr><td><b>Excel « état juridique »</b></td><td>3</td><td>Non</td><td>Nom, prénom, nom de la parcelle, téléphone…</td></tr>
 <tr><td><b>DXF</b></td><td>5</td><td>Non</td><td>Plan parcellaire : puits, sentiers, clôtures…</td></tr>
+<tr><td><b>SHP de l'existant</b></td><td>7</td><td>Non</td><td>Titres et bornes des riverains</td></tr>
 </table></div>
 <p>Il faut aussi <b>QGIS 3.10 ou plus récent</b> (QGIS 4 compris), et <b>QField</b> sur les téléphones pour la saisie terrain.</p>
 
@@ -138,7 +140,7 @@ B10 500197.94 349587.61</pre>
 <p>Avec les noms de colonnes de ce tableau, l'étiquette de l'étape 4 se remplit toute seule. D'autres noms fonctionnent aussi : vous les choisirez dans la liste.</p>
 
 <h3 id="dossier">Un dossier par sous-zone</h3>
-<p>Le dossier du premier DAT devient le <b>dossier de travail</b> : tout y est enregistré, et l'étape 8 compresse tout son contenu. Créez donc un dossier propre par sous-zone, jamais directement sur le Bureau ou dans Téléchargements.</p>
+<p>Le dossier du premier DAT devient le <b>dossier de travail</b> : tout y est enregistré. Créez donc un dossier propre par sous-zone, jamais directement sur le Bureau ou dans Téléchargements.</p>
 <pre>Secteur IFE/
 ├── Sous-zone 1/     <i>DAT, Excel, DXF et projet de la sous-zone 1</i>
 ├── Sous-zone 2/
@@ -185,8 +187,18 @@ B10 500197.94 349587.61</pre>
 <img src="img/etape_6.png" alt="Étape 6 : groupe DETAILS_BORNAGE créé">
 <p>Crée trois couches vides, <b>Polygones, Lignes et Points</b>, pour dessiner ce que vous découvrez sur le terrain. Chacune a un seul champ, <code>Name</code>, affiché sur la carte. Si le fichier existe déjà, il est rechargé avec son contenu.</p>
 
-<h2 id="e7">7. Fonds de carte</h2>
-<img src="img/etape_7.png" alt="Étape 7 : trois fonds de carte ajoutés">
+<h2 id="e7">7. Existant et fonds</h2>
+<img src="img/etape_7.png" alt="Étape 7 : titres et bornes existants ajoutés, puis fonds de carte">
+<h3>Existant cadastral</h3>
+<p>Ajoute les titres et les bornes déjà existants, pour <b>consulter les riverains</b> au bureau et sur le terrain. À faire une seule fois par projet : les livraisons suivantes n'y touchent pas.</p>
+<ul>
+<li><b>Titres</b> : un SHP de polygones. Le champ <code>titref</code> donne l'étiquette.</li>
+<li><b>Bornes</b> : un SHP de points, facultatif. Le champ <code>name</code> donne l'étiquette.</li>
+<li>Gardez ensemble les fichiers <code>.shp</code>, <code>.shx</code>, <code>.dbf</code> et <code>.prj</code>. Sans <code>.prj</code>, les coordonnées sont lues en Lambert Nord Maroc.</li>
+</ul>
+<img src="img/riverains.jpg" alt="Titres des riverains en rose autour des parcelles">
+<p>Le groupe <b>Existant Cadastral</b> se place sous BornageFlow et reste <b>décoché</b> : cochez-le quand vous en avez besoin. À l'intérieur, les titres sont cochés et les bornes décochées. Ces couches sont en lecture seule, et vos SHP ne sont jamais modifiés. Pour les remplacer, relancez cette partie.</p>
+<h3>Fonds de carte</h3>
 <p>Ajoute Google Satellite Hybrid (affiché), Bing et Esri (décochés), tout en bas de la légende. Internet est nécessaire, sur l'ordinateur comme sur le téléphone. Ces images appartiennent à Google, Microsoft et Esri : vérifiez leurs conditions d'utilisation.</p>
 
 <h2 id="e8">8. QField</h2>
@@ -195,8 +207,9 @@ B10 500197.94 349587.61</pre>
 <ul>
 <li>copie dans le dossier les couches rangées ailleurs, pour qu'il ne manque rien ;</li>
 <li>prépare le formulaire de saisie et ajoute un champ Téléphone s'il n'y en a pas ;</li>
-<li>ajoute le bouton de recherche <b>N°</b>.</li>
+<li>ajoute les boutons <b>N°</b> (recherche) et <b>Jour</b> (rapport du jour).</li>
 </ul>
+<p><b>Le ZIP est léger.</b> Il contient seulement le projet, les couches de la légende et les boutons de terrain. Vos DAT, Excel, DXF et SHP d'origine restent sur l'ordinateur : leur contenu utile est déjà dans les couches. Pour alléger encore, retirez du projet les couches dont vous n'avez pas besoin sur le terrain, puis relancez l'étape.</p>
 <p>Enregistrez vos modifications en cours avant de cliquer.</p>
 
 <h2 id="terrain">Sur le téléphone</h2>
@@ -204,7 +217,7 @@ B10 500197.94 349587.61</pre>
 <ol>
 <li>Envoyez le ZIP sur le téléphone (câble, e-mail, cloud, messagerie).</li>
 <li>Dans QField : <b>Ouvrir un fichier local</b>, bouton <b>+</b>, puis <b>Importer un projet depuis le ZIP</b>.</li>
-<li>QField demande l'autorisation d'activer le plugin du projet : <b>acceptez</b>. C'est le bouton de recherche.</li>
+<li>QField demande l'autorisation d'activer le plugin du projet : <b>acceptez</b>. Ce sont les boutons <b>N°</b> et <b>Jour</b>.</li>
 </ol>
 <div class="note warn"><b>Attention.</b> Réimporter un projet du même nom peut remplacer celui du téléphone, avec ses saisies. <a href="#retour">Récupérez toujours les saisies</a> avant d'importer un nouveau ZIP.</div>
 <h3>Trouver une parcelle</h3>
@@ -214,6 +227,11 @@ B10 500197.94 349587.61</pre>
 <img src="img/formulaire.png" alt="Formulaire d'une parcelle, avec le statut en premier" style="max-width:560px">
 <p>Le plus utile est en haut : statut, observation, téléphone, puis le bouton <b>Voir dans Apple Maps</b>, qui ouvre la position exacte avec un marqueur.</p>
 <p><b>Date Bornage</b> se remplit toute seule à chaque changement de statut et garde l'historique, le plus récent en premier. Une erreur corrigée dans les 5 minutes ne laisse pas de trace. L'heure est celle du téléphone.</p>
+
+<h3>Faire le rapport du jour</h3>
+<p>En fin de journée, touchez <b>Jour</b>. Vous voyez le nombre d'affaires traitées, les totaux par statut, l'heure de la première et de la dernière saisie, et ce qui reste à faire. Les flèches montrent les jours précédents.</p>
+<img src="img/rapport_qfield.png" alt="Rapport du jour dans QField, en mode clair et en mode sombre">
+<p><b>Copier le rapport</b> prépare un texte complet, avec les numéros et les observations : collez-le dans WhatsApp ou un e-mail. Le rapport compte les statuts enregistrés sur ce téléphone. Une parcelle modifiée plusieurs fois compte une seule fois, avec son dernier statut du jour.</p>
 
 <h2 id="retour">Récupérer les saisies</h2>
 <p>Sur Android, dans la liste des projets de QField, ouvrez le menu <b>⋮</b> du dossier, puis <b>Envoyer le dossier compressé à…</b> ou <b>Exporter vers le dossier…</b>. Sur iPhone, passez par le dossier QField de l'application Fichiers ou par un ordinateur.</p>
@@ -292,9 +310,10 @@ B10 500197.94 349587.61</pre>
 <tr><td><code>SZ1_bornes.csv</code></td><td>Les bornes : nom, X, Y</td></tr>
 <tr><td><code>plan_lignes.gpkg</code></td><td>Les lignes du DXF, à côté du DXF</td></tr>
 <tr><td><code>DETAILS_BORNAGE.gpkg</code></td><td>Les détails dessinés</td></tr>
+<tr><td><code>EXISTANT_titres.gpkg</code> et <code>EXISTANT_bornes.gpkg</code></td><td>Les titres et bornes des riverains</td></tr>
 <tr><td><code>SZ1.qgz</code></td><td>Le projet QGIS</td></tr>
-<tr><td><code>SZ1.qml</code></td><td>Le bouton de recherche pour QField</td></tr>
-<tr><td><code>SZ1_QField.zip</code></td><td>Le tout, prêt pour les téléphones</td></tr>
+<tr><td><code>SZ1.qml</code></td><td>Les boutons N° et Jour pour QField</td></tr>
+<tr><td><code>SZ1_QField.zip</code></td><td>Le projet et ses couches, prêts pour les téléphones</td></tr>
 <tr><td><code>SAUVEGARDES/</code></td><td>Copies de sécurité, jamais mises dans le ZIP</td></tr>
 </table></div>
 
@@ -309,7 +328,7 @@ B10 500197.94 349587.61</pre>
 <tr><td>« mode édition »</td><td>Enregistrez, puis fermez l'édition (crayon) avant de relancer.</td></tr>
 <tr><td>« Impossible de remplacer… »</td><td>Le fichier est ouvert ailleurs. Fermez l'autre projet ou retirez la couche.</td></tr>
 <tr><td>Le fichier Excel ne s'ouvre pas</td><td>Fermez-le dans Excel. Si c'est un <code>.xls</code>, enregistrez-le en <code>.xlsx</code>.</td></tr>
-<tr><td>Pas de bouton N° dans QField</td><td>Rouvrez le projet et acceptez l'autorisation. Le ZIP doit venir de l'étape 8.</td></tr>
+<tr><td>Pas de bouton N° ou Jour dans QField</td><td>Rouvrez le projet et acceptez l'autorisation. Le ZIP doit venir de l'étape 8.</td></tr>
 <tr><td>Une étiquette manque</td><td>Zoomez : QGIS cache les étiquettes qui se chevauchent.</td></tr>
 </table></div>
 

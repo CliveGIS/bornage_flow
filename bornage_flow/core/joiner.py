@@ -8,6 +8,7 @@ from qgis.core import QgsField
 from .compat import NULL, STRING
 from .constants import F_DATE, F_DXF, F_LEGIBLE, F_OBS, F_STATUT, F_TITREF, F_TRANCHE
 from .layers import is_phone_field
+from .progress import chunks, track
 from .tables import norm_id, unique_values
 
 SEP = " | "
@@ -50,8 +51,9 @@ def _ensure_fields(layer, names):
 
 
 def _write(layer, changes):
-    if changes and not layer.dataProvider().changeAttributeValues(changes):
-        raise JoinError("Écriture des valeurs impossible (couche en lecture seule ?).")
+    for part in chunks(changes.items(), "Écriture des valeurs"):
+        if not layer.dataProvider().changeAttributeValues(dict(part)):
+            raise JoinError("Écriture des valeurs impossible (couche en lecture seule ?).")
     layer.triggerRepaint()
 
 
@@ -72,7 +74,7 @@ def join_legible(layer, table, id_idx, keep=False, tranche=""):
     tidx = layer.fields().indexOf(F_TRANCHE)
     ids = _table_ids(table, id_idx)
     seen_layer, changes, rec = set(), {}, Recap()
-    for feat in layer.getFeatures():
+    for feat in track(layer.getFeatures(), "Recherche des parcelles légibles", layer.featureCount()):
         key = norm_id(feat[F_TITREF])
         seen_layer.add(key)
         ok = key in ids
@@ -130,7 +132,7 @@ def join_etat_juridique(layer, table, id_idx, col_idx_list):
             groups[k].append(r)
 
     seen_layer, changes, rec = set(), {}, Recap(names)
-    for feat in layer.getFeatures():
+    for feat in track(layer.getFeatures(), "Jointure de l'état juridique", layer.featureCount()):
         key = norm_id(feat[F_TITREF])
         seen_layer.add(key)
         rows = groups.get(key)

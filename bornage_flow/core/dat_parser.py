@@ -12,6 +12,8 @@ Structure d'un bloc (répétée jusqu'à la fin du fichier) :
 import re
 from collections import Counter
 
+from .textfile import read_text
+
 
 class DatError(Exception):
     pass
@@ -84,17 +86,6 @@ def scan_prefixes(path):
     """Détection automatique (sans rien écrire) : lit le DAT et liste les préfixes présents."""
     result = parse_dat(path)
     return detect_prefixes(p.titref for p in result.parcelles)
-
-
-def read_text(path):
-    with open(path, "rb") as fh:
-        raw = fh.read()
-    for enc in ("utf-8-sig", "cp1252", "latin-1"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    raise DatError("Encodage du fichier non reconnu.")
 
 
 def _num(token, lineno):

@@ -27,6 +27,8 @@ DETAILS_QML = {
     "Lignes": os.path.join(STYLE_DIR, "Lignes_Style.qml"),
     "Points": os.path.join(STYLE_DIR, "Points_Style.qml"),
 }
+EXISTANT_QML = {True: (os.path.join(STYLE_DIR, "existant_titres.qml"), "titref"),       # (style, champ étiqueté)
+                False: (os.path.join(STYLE_DIR, "existant_bornes.qml"), "name")}
 LABEL_KEY = "bornageflow/label_map"
 RETOUR_COLOR = "#FFFF00"
 RETOUR_KEY = "{b0a7e5f1-0b0e-4c57-9d0c-7e70a26b1a11}"
@@ -69,6 +71,18 @@ def apply_details_style(layer, kind):
         raise LayerError(f"Le style « {kind} » n'a pas été appliqué.")
     hide_fid(layer)
     setup_point_form(layer)
+    layer.triggerRepaint()
+    persist_style(layer)
+
+
+def apply_existant_style(layer, titres, field):
+    """Titres ou bornes de l'existant cadastral ; `field` = champ de l'étiquette, None = sans étiquette."""
+    path, original = EXISTANT_QML[titres]
+    _import(layer, qml_adapt.load_qml(path).replace(f'fieldName="{original}"', f'fieldName="{field or original}"'))
+    layer.setLabelsEnabled(field is not None)
+    if field is not None:
+        layer.setDisplayExpression(f'"{field}"')
+    hide_fid(layer)
     layer.triggerRepaint()
     persist_style(layer)
 

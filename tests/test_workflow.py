@@ -19,7 +19,7 @@ APP = QgsApplication([], True)
 APP.initQgis()
 
 from bornage_flow.core import (  # noqa: E402
-    basemaps, details, dxf, guide, joiner, layers, monthly, qfield, styles, tracking,
+    basemaps, details, dxf, existant, guide, joiner, layers, monthly, progress, qfield, styles, tracking,
 )
 from bornage_flow.core.dat_parser import DatError, parse_dat, scan_prefixes  # noqa: E402
 from bornage_flow.core.tables import list_sheets, read_table  # noqa: E402
@@ -100,6 +100,19 @@ class Workflow(unittest.TestCase):
         self.assertTrue(details.setup(self.m1).created)
         self.assertFalse(details.setup(self.m1).created)        # rechargé, jamais écrasé
 
+    def test_7_existant(self):
+        folder = os.path.join(os.path.dirname(self.m1), "existant")
+        res = existant.setup([os.path.join(folder, n + ".shp") for n in ("titres", "bornes")], self.m1, self.parcelles)
+        self.assertEqual((res.counts, res.warnings), ({existant.TITRES: 8, existant.BORNES: 30}, []))
+        root = QgsProject.instance().layerTreeRoot()
+        names = [n.name() for n in root.children()]
+        self.assertEqual(names.index("Existant Cadastral"), names.index("BornageFlow") + 1)
+        group = root.findGroup("Existant Cadastral")
+        self.assertFalse(group.itemVisibilityChecked())
+        self.assertEqual([(n.name(), n.itemVisibilityChecked()) for n in group.findLayers()],
+                         [(existant.BORNES, False), (existant.TITRES, True)])
+        self.assertEqual([lyr.name() for lyr in layers.find_parcelles()], ["Parcelles"])    # malgré leur titref
+
     def test_7_fonds(self):
         self.assertEqual(len(basemaps.add_basemaps().added), 3)
 
@@ -109,7 +122,15 @@ class Workflow(unittest.TestCase):
             names = z.namelist()
         self.assertEqual(names[0], "SZ1.qgz")
         self.assertIn("SZ1.qml", names)                         # recherche « N° »
+        self.assertEqual(sorted(names), sorted([                # ZIP léger : ni DAT, ni Excel, ni DXF, ni SHP
+            "SZ1.qgz", "SZ1.qml", "SZ1_parcelles.gpkg", "SZ1_bornes.csv", "plan_lignes.gpkg",
+            "DETAILS_BORNAGE.gpkg", "EXISTANT_titres.gpkg", "EXISTANT_bornes.gpkg"]))
+        self.assertIn("plan.dxf", res.left_out)
         self.assertTrue(res.search_button)
+        with open(os.path.join(self.m1, "SZ1.qml"), encoding="utf-8") as fh:
+            code = fh.read()
+        self.assertNotIn("@CONFIG@", code)
+        self.assertIn('"dateField": "Date_Bornage"', code)      # rapport « Jour »
 
     def test_9_livraison_suivante(self):
         self.saisir("2001", Statut_Bornage="Positif", Observation_Bornage="RAS")
@@ -140,6 +161,17 @@ class Dat(unittest.TestCase):
                 parse_dat(path)
 
 
+class Avancement(unittest.TestCase):
+    def test_annonces(self):
+        seen = []
+        with progress.listening(lambda text, percent: seen.append((text, percent))):
+            for part in progress.chunks(range(2500), "Envoi"):
+                progress.phase("Envoi")
+                self.assertLessEqual(len(part), 1000)
+        self.assertEqual({text for text, _percent in seen}, {"Envoi"})
+        self.assertEqual(list(progress.track([1, 2], "Sans fenêtre")), [1, 2])      # personne n'écoute
+
+
 class Aide(unittest.TestCase):
     def test_guide_et_exemple(self):
         self.assertTrue(os.path.isfile(guide.GUIDE))
@@ -164,7 +196,7 @@ class Aide(unittest.TestCase):
 
 
 def load_tests(loader, tests, pattern):
-    return unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Workflow, Dat, Aide))
+    return unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Workflow, Dat, Avancement, Aide))
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from .compat import NULL
 from .constants import CRS, DXF_NAME, F_DXF
 from .joiner import _check, _ensure_fields, _write
 from .layers import LayerError, write_gpkg
+from .progress import chunks, track
 
 NO_LAYER = "(sans layer)"
 
@@ -87,7 +88,7 @@ def import_lines(dxf_path):
     mem.updateFields()
 
     feats, ignored = [], 0
-    for f in src.getFeatures():
+    for f in track(src.getFeatures(), "Lecture du DXF", src.featureCount()):
         g = f.geometry()
         if g.isNull() or g.isEmpty() or not _is_line(g):
             ignored += 1
@@ -114,7 +115,8 @@ def import_lines(dxf_path):
         feats.append(nf)
     if not feats:
         raise LayerError("Aucune ligne trouvée dans ce DXF.")
-    pr.addFeatures(feats)
+    for part in chunks(feats, "Préparation des lignes"):
+        pr.addFeatures(part)
 
     stem = os.path.splitext(os.path.basename(dxf_path))[0]
     gpkg = os.path.join(os.path.dirname(dxf_path), f"{stem}_lignes.gpkg")
@@ -128,7 +130,7 @@ def import_lines(dxf_path):
 def layer_counts(layer):
     """[(nom de layer, nombre d'entités)] sans doublon, triés par nom."""
     fld = layer_field(layer)
-    c = Counter(_name(f[fld]) for f in layer.getFeatures())
+    c = Counter(_name(f[fld]) for f in track(layer.getFeatures(), "Liste des layers", layer.featureCount()))
     return sorted(c.items(), key=lambda kv: kv[0].casefold())
 
 
@@ -139,8 +141,9 @@ def delete_layers(layer, names):
     fld = layer_field(layer)
     targets = set(names)
     ids = [f.id() for f in layer.getFeatures() if _name(f[fld]) in targets]
-    if ids and not layer.dataProvider().deleteFeatures(ids):
-        raise LayerError("Suppression impossible (couche en lecture seule ?).")
+    for part in chunks(ids, "Suppression des layers"):
+        if not layer.dataProvider().deleteFeatures(part):
+            raise LayerError("Suppression impossible (couche en lecture seule ?).")
     try:
         layer.dataProvider().reloadData()
     except Exception:
@@ -161,7 +164,7 @@ def compute_consistance(parcelles, dxf):
         tr = QgsCoordinateTransform(dxf.crs(), parcelles.crs(), QgsProject.instance().transformContext())
 
     index, geoms = QgsSpatialIndex(), {}
-    for f in dxf.getFeatures():
+    for f in track(dxf.getFeatures(), "Lecture des lignes", dxf.featureCount()):
         g = f.geometry()
         if g.isNull() or g.isEmpty():
             continue
@@ -174,7 +177,7 @@ def compute_consistance(parcelles, dxf):
         geoms[f.id()] = (g, _name(f[fld]))
 
     rec, changes = ConsRecap(), {}
-    for p in parcelles.getFeatures():
+    for p in track(parcelles.getFeatures(), "Recherche dans chaque parcelle", parcelles.featureCount()):
         rec.n_parcelles += 1
         pg, counts = p.geometry(), {}
         if not pg.isNull() and not pg.isEmpty():

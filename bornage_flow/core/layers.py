@@ -13,10 +13,13 @@ from qgis.core import (
 from qgis.PyQt.QtCore import QUrl
 
 from .log import log_ignored
+from .progress import chunks, feedback, phase, track
 from .apple_maps import button_element
 from .compat import NULL, STRING, enum, tab_layout
-from .constants import (BASEMAPS_GROUP, CRS, DEFAULT_STATUT, F_DATE, F_DXF, F_OBS, F_STATUT, F_TEL, F_TITREF,
-                        GROUP, STATUTS)
+from .constants import (
+    BASEMAPS_GROUP, CRS, DEFAULT_STATUT, EXISTANT_GROUP, F_DATE, F_DXF, F_OBS, F_STATUT, F_TEL, F_TITREF,
+    GROUP, STATUTS,
+)
 
 
 class LayerError(Exception):
@@ -63,13 +66,26 @@ def _writer_ok(code):
     return code == enum(QgsVectorFileWriter, "WriterError", "NoError")
 
 
-def write_gpkg(layer, path, layer_name):
-    """Écrit une couche (mémoire) dans un GeoPackage neuf."""
+def replace_gpkg(new, path):
+    """Met `new` à la place de `path`."""
     _remove_gpkg(path)
+    os.replace(new, path)
+
+
+def write_gpkg(layer, path, layer_name, transform=None):
+    """Écrit une couche dans un GeoPackage neuf, reprojetée si `transform` est donnée."""
+    _remove_gpkg(path)
+    phase("Écriture du fichier")
     opts = QgsVectorFileWriter.SaveVectorOptions()
     opts.driverName = "GPKG"
     opts.fileEncoding = "UTF-8"
     opts.layerName = layer_name
+    fb = feedback()             # à garder en variable : QGIS ne conserve pas la référence
+    opts.feedback = fb
+    if transform is not None:
+        opts.ct = transform
+    if layer.providerType() == "ogr" and layer.fields().lookupField("fid") >= 0:
+        opts.layerOptions = ["FID=id_gpkg"]     # un champ « fid » de la source ne doit pas servir de clé primaire
     ctx = QgsProject.instance().transformContext()
     # V3 : QGIS >= 3.20 · V2 : 3.10 -> 3.x · l'ancienne API n'existe plus en QGIS 4
     writer = (getattr(QgsVectorFileWriter, "writeAsVectorFormatV3", None)
@@ -112,10 +128,12 @@ def find_parcelles(extra_field=None):
     root = QgsProject.instance().layerTreeRoot()
     grp = root.findGroup(GROUP)
     in_group = {n.layerId() for n in grp.findLayers()} if grp is not None else set()
+    old = root.findGroup(EXISTANT_GROUP)        # les titres existants ont aussi un titref
+    ignored = {n.layerId() for n in old.findLayers()} if old is not None else set()
     found = []
     for node in root.findLayers():
         lyr = node.layer()
-        if isinstance(lyr, QgsVectorLayer) and lyr.isValid():
+        if isinstance(lyr, QgsVectorLayer) and lyr.isValid() and lyr.id() not in ignored:
             names = [f.name() for f in lyr.fields()]
             if F_TITREF in names and (extra_field is None or extra_field in names):
                 found.append(lyr)
@@ -132,7 +150,7 @@ def export(result, out_dir, stem):
                       QgsField(F_STATUT, STRING), QgsField(F_OBS, STRING), QgsField(F_DATE, STRING)])
     mem.updateFields()
     feats, skipped = [], []
-    for p in result.parcelles:
+    for p in track(result.parcelles, "Dessin des parcelles", len(result.parcelles)):
         geom = polygon(p)
         if geom is None:
             skipped.append(p.titref)
@@ -141,7 +159,8 @@ def export(result, out_dir, stem):
         f.setGeometry(geom)
         f.setAttributes([p.titref, NULL, DEFAULT_STATUT, NULL, NULL])
         feats.append(f)
-    pr.addFeatures(feats)
+    for part in chunks(feats, "Dessin des parcelles"):
+        pr.addFeatures(part)
 
     write_gpkg(mem, gpkg, "parcelles")
 

@@ -26,10 +26,12 @@ Il n'y a rien d'autre à installer. Le plugin utilise seulement QGIS, GDAL et Py
 Deux parties : **`core/` fait le travail, `ui/` pose les questions et affiche le résultat.**
 
 ```
-ui/main_dialog.py          onglets, boutons, messages
+ui/main_dialog.py          fenêtre, menu Aide
+ui/steps/                  un fichier par onglet
+ui/widgets.py              boutons, cartes, barre d'avancement
         │ appelle
         ▼
-core/  monthly  qfield  dxf  details  basemaps      une fonction = une étape
+core/  monthly  qfield  dxf  details  existant  basemaps      une fonction = une étape
         │
         ▼
 core/  joiner  tracking  styles                     jointures, dates, symbologie
@@ -38,7 +40,7 @@ core/  joiner  tracking  styles                     jointures, dates, symbologie
 core/  layers  apple_maps                           couches, formulaire, projet
         │
         ▼
-core/  dat_parser  tables  constants  compat  log   lecture des fichiers, bases communes
+core/  dat_parser  tables  textfile  progress  constants  compat  log
 ```
 
 Un module appelle ceux de son niveau ou des niveaux inférieurs. Une seule exception : `layers.setup_form` importe `tracking` au dernier moment.
@@ -56,10 +58,12 @@ Un module appelle ceux de son niveau ou des niveaux inférieurs. Une seule excep
 | `monthly.py` | Livraisons successives, avancement | `make_plan`, `update`, `backup`, `progress` |
 | `dxf.py` | Plan DXF et chevauchements | `import_lines`, `compute_consistance` |
 | `details.py` | Groupe DETAILS_BORNAGE | `setup` |
+| `existant.py` | Titres et bornes existants (riverains) | `setup` |
 | `basemaps.py` | Fonds de carte | `BASEMAPS`, `add_basemaps` |
 | `qfield.py` | Projet et ZIP pour QField | `build` |
 | `apple_maps.py` | Bouton du formulaire | `button_element` |
 | `guide.py` | Menu Aide | `copy_example` |
+| `progress.py` | Avancement des traitements longs | `track`, `phase`, `chunks` |
 
 **Une clé partout : `titref`.** Comparez toujours les numéros avec `tables.norm_id()`, qui accepte `772`, `"772 "` et `772.0`.
 
@@ -74,6 +78,18 @@ Un module appelle ceux de son niveau ou des niveaux inférieurs. Une seule excep
 7. **Simple à l'écran.** Une phrase d'aide, un bouton principal, une carte de résultat. Couleurs de la palette QGIS pour le mode sombre.
 
 Piège à connaître : écrire par `dataProvider()`, comme `_write()`, ne déclenche pas les valeurs par défaut. C'est voulu : une jointure ne modifie pas `Date_Bornage`.
+
+### Garder QGIS fluide
+
+Un traitement long annonce son avancement, sinon Windows affiche « QGIS ne répond pas » :
+
+```text
+for f in track(layer.getFeatures(), "Lecture des parcelles", layer.featureCount()):    # pourcentage
+for part in chunks(items, "Écriture des valeurs"):                                     # gros envois par 1000
+phase("Enregistrement du projet")                                                      # durée inconnue
+```
+
+`core/` ne sait pas qui écoute : sans fenêtre, ces fonctions ne font rien.
 
 ## Ajouter une étape : exemple complet
 
@@ -119,42 +135,43 @@ def export(layer):
     return RapportResult(target, len(rows))
 ```
 
-**2. L'onglet**, dans `ui/main_dialog.py`. Ajoutez `rapport` à la ligne `from ..core import joiner, layers, …`, puis ces méthodes à la fin de la classe `BornageFlowDialog` :
+**2. L'onglet**, dans un nouveau fichier `ui/steps/step9_rapport.py` :
 
 ```python
-    # ------------------------------------------------------------ onglet 9
-    def _tab_rapport(self):
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(12, 12, 12, 12)
-        v.setSpacing(8)
-        v.addWidget(_hint("Exporte les parcelles livrées et leurs résultats dans un fichier CSV."))
-        go = QPushButton("Exporter le rapport")
-        go.setObjectName("primary")
-        go.clicked.connect(self._run_rapport)
-        v.addWidget(go)
-        self.card9 = _new_card()
-        v.addWidget(self.card9)
+# -*- coding: utf-8 -*-
+"""Étape 9 : rapport CSV."""
+from ...core import rapport
+from ..widgets import button, hint, new_card, page, show_card, small
+from .base import StepBase
+
+
+class RapportStep(StepBase):
+    TITLE = "Rapport"
+
+    def build_rapport(self):
+        w, v = page()
+        hint(v, "Exporte les parcelles livrées et leurs résultats dans un fichier CSV.")
+        button(v, "Exporter le rapport", self._run_rapport)
+        self.card9 = new_card(v)
         v.addStretch(1)
         return w
 
     def _run_rapport(self):
-        lyr = self._work_layer()
+        lyr = self._require_layer(self.card9)
         if lyr is None:
-            _card(self.card9, "warn", self.NO_LAYER)
             return
-        try:
+        with self._job(self.card9, "Échec du rapport") as job:
             res = rapport.export(lyr)
-        except Exception as e:
-            _card(self.card9, "err", f"<b>Échec du rapport</b><br>{e}")
-            return
-        _card(self.card9, "ok", f"<b>{res.n_rows}</b> parcelle(s) exportée(s)<br><small>{res.path}</small>")
+        if job.ok:
+            show_card(self.card9, "ok", f"<b>{res.n_rows}</b> parcelle(s) exportée(s)" + small(res.path))
 ```
 
-**3. Le branchement**, dans `__init__`, après l'onglet 8 :
+`_job` s'occupe de tout : barre d'avancement, curseur, erreurs affichées dans la carte.
+
+**3. Le branchement**, dans `ui/steps/__init__.py` : importez la classe et ajoutez-la à la fin de `ALL`. Le numéro de l'onglet est automatique.
 
 ```python
-        self.tabs.addTab(_scroll(self._tab_rapport()), "9 · Rapport")
+from .step9_rapport import RapportStep
 ```
 
 Ajoutez ensuite un test dans `tests/test_workflow.py`, une section dans `aide/guide.html` et une ligne dans `CHANGELOG.md`.
@@ -168,7 +185,7 @@ Ajoutez ensuite un test dans `tests/test_workflow.py`, une section dans `aide/gu
 | Ajouter un statut | Une ligne dans `STATUTS` (`constants.py`), une règle dans `styles.py` sur le modèle de `ensure_retour_rule` |
 | Changer l'ordre du formulaire | `form_order` (`core/layers.py`) |
 | Reconnaître un autre nom de colonne téléphone | `_TEL_RE` (`core/layers.py`) |
-| Modifier la recherche sur téléphone | `qfield/recherche_parcelle.qml`. `@CONFIG@` est remplacé à l'étape 8. |
+| Modifier les boutons du téléphone | `qfield/terrain.qml` (recherche « N° » et rapport « Jour »). `@CONFIG@` est remplacé à l'étape 8. |
 
 ## Tester
 
@@ -197,7 +214,7 @@ Classés par utilité pour les équipes de terrain. Ouvrez une *issue* avant de 
 ### Priorité
 
 - **Réunir les saisies de plusieurs téléphones.** C'est le chaînon manquant : chaque QField renvoie sa propre copie. L'outil lirait plusieurs GeoPackage et, pour chaque parcelle, garderait la saisie la plus récente. `Date_Bornage` fournit déjà la date de chaque statut. À résoudre : une observation modifiée sans changement de statut n'est pas datée, donc les vrais conflits doivent être montrés à l'utilisateur.
-- **Rapport d'avancement** en Excel ou PDF, par tranche et par statut. `monthly.progress()` donne déjà les chiffres.
+- **Rapport d'avancement** en Excel ou PDF, par tranche et par statut. Le rapport du jour existe déjà dans QField. `monthly.progress()` donne déjà les chiffres.
 
 ### Ensuite
 
@@ -210,4 +227,3 @@ Classés par utilité pour les équipes de terrain. Ouvrez une *issue* avant de 
 
 - Lancer les tests automatiquement avec GitHub Actions.
 - Traduire l'interface en arabe ou en anglais (`tr()` et fichiers `.ts`).
-- Séparer `ui/main_dialog.py` en un fichier par onglet. À faire en une seule fois, sans changer le comportement.
