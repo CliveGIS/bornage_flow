@@ -1,32 +1,83 @@
 # BornageFlow
 
-Plugin QGIS (3.10 → 4.x, Qt5 et Qt6) qui regroupe le workflow de bornage dans une seule fenêtre à 7 étapes (Lambert Nord Maroc, EPSG:26191).
+**Du fichier DAT au téléphone sur le terrain, dans une seule fenêtre de QGIS.**
 
-## Fonctionnalités
+BornageFlow prépare, suit et met à jour les opérations de bornage au Maroc : parcelles, bornes, propriétaires, plan DXF, saisie sur téléphone avec QField, puis livraisons suivantes sans rien perdre.
 
-1. Import d'un fichier DAT/TXT → couches **Parcelles** (GeoPackage) et **Bornes** (CSV), avec détection et suppression du préfixe des titref.
-2. Jointure « Bornage légible » depuis un Excel / ODS / CSV, avec application de votre style.
-3. Jointure « État juridique » (concaténation des lignes multiples par `|`, suppression des doublons).
-4. Choix des champs de l'étiquette.
-5. Plan parcellaire DXF : lignes seules, suppression de layers, chevauchement avec les parcelles, champ `Consistance_DXF`.
-6. Groupe `DETAILS_BORNAGE` : couches Polygones, Lignes, Points (champ `Name`) avec styles.
-7. Groupe `BASEMAPS` : Google Satellite Hybrid, Bing VirtualEarth, Esri Satellite.
+![QGIS avec les parcelles colorées selon leur statut et la fenêtre BornageFlow](bornage_flow/aide/img/apercu.jpg)
 
-> Les fonds de carte appartiennent à Google, Microsoft et Esri : vérifiez leurs conditions d'utilisation.
+*Données fictives, fournies avec le plugin. Le fond uni remplace ici l'image satellite.*
 
-## Installation
+## Ce qu'il fait pour vous
 
-- **Depuis QGIS** : *Extensions → Installer/Gérer les extensions* → rechercher « BornageFlow ».
-- **Manuelle** : télécharger le `.zip` de la dernière [release](../../releases), puis *Extensions → Installer depuis un ZIP*.
+| | |
+|---|---|
+| **Importer** | Un DAT devient des parcelles et des bornes, en un clic. Les préfixes (`P774`) sont retirés. |
+| **Relier** | Les Excel « légible » et « état juridique » se joignent par numéro. Les doublons sont supprimés. |
+| **Voir** | Couleurs par statut, décompte dans la légende, étiquette complète sur chaque parcelle. |
+| **Enrichir** | Le plan DXF dit ce que contient chaque parcelle : `1 PUITS + 1 SENTIER`. |
+| **Partir sur le terrain** | Un clic crée le ZIP pour QField : formulaire dans le bon ordre, recherche par numéro, lien Apple Maps. |
+| **Tracer** | Chaque changement de statut est daté tout seul, avec l'historique. |
+| **Continuer** | La livraison suivante s'ajoute au travail existant. Statuts, observations et téléphones sont conservés. |
 
-## Structure du dépôt
+## Essayer en 5 minutes
+
+1. Installez BornageFlow depuis *Extensions → Installer/Gérer les extensions*.
+2. Dans un projet vide, ouvrez le plugin, puis **Aide → Essayer avec un exemple…**
+3. Cliquez sur **Importer et convertir**, puis suivez les onglets de gauche à droite.
+
+Installation manuelle : téléchargez `bornage_flow-<version>.zip`, puis *Extensions → Installer depuis un ZIP*.
+
+**Compatibilité :** QGIS 3.10 à 4.x (Qt5 et Qt6), sans dépendance à installer. Coordonnées en Lambert Nord Maroc (EPSG:26191).
+
+## Ce qu'il vous faut
+
+| Fichier | Étape | Structure |
+|---|---|---|
+| **DAT / TXT** | 1 | Par parcelle : titref, mappe, opération, consistance, nombre de bornes, puis une ligne `Nom X Y` par borne |
+| **Excel « légible »** | 2 | Une colonne avec les numéros de parcelles |
+| **Excel « état juridique »** | 3, facultatif | `titref`, puis vos colonnes : nom, prénom, téléphone… |
+| **DXF** | 5, facultatif | Plan parcellaire |
+
+La seule règle : le même numéro, le **titref**, dans tous les fichiers.
+
+## Les 8 étapes
+
+| | Étape | Résultat |
+|---|---|---|
+| 1 | Import DAT | Couches Parcelles et Bornes, ou mise à jour d'un projet existant |
+| 2 | Bornage légible | Parcelles à borner, couleurs, avancement par tranche |
+| 3 | État juridique | Nom, prénom, téléphone… dans chaque parcelle |
+| 4 | Étiquette | Les champs affichés sur la carte |
+| 5 | DXF | Plan nettoyé et contenu de chaque parcelle |
+| 6 | Détails | Trois couches pour dessiner les découvertes du terrain |
+| 7 | Fonds | Images satellite Google, Bing et Esri |
+| 8 | QField | Projet enregistré et ZIP prêt pour les téléphones |
+
+Tout est expliqué dans le **guide d'utilisation** : options, structure des fichiers, téléphone, livraison suivante, problèmes fréquents. Il s'ouvre depuis le plugin, sans Internet : **Aide → Guide d'utilisation** ([source](bornage_flow/aide/guide.html)).
+
+## Contribuer
+
+Vous êtes géomètre ? Une idée ou un problème concret nous aide autant que du code : [ouvrez une discussion](https://github.com/CliveGIS/bornage_flow/issues).
+
+Vous êtes développeur ? Ajouter une étape demande un fichier dans `core/` et un onglet. Le [guide développeur](CONTRIBUTING.md) donne l'architecture, un exemple complet à copier, les tests et la liste des outils que nous aimerions voir naître.
 
 ```
-bornage_flow/        # le plugin (dossier à zipper)
-scripts/package.sh   # génère bornage_flow-<version>.zip
-.github/workflows/   # release automatique sur tag vX.Y.Z
+bornage_flow/      le plugin
+  core/            le métier : un module par sujet, sans fenêtre
+  ui/              la fenêtre et ses onglets
+  styles/          les styles QGIS (QML), modifiables sans coder
+  qfield/          la recherche par numéro sur téléphone
+  aide/            le guide d'utilisation
+  exemple/         les données fictives
+tests/             le parcours complet, rejoué automatiquement
+scripts/           création du ZIP et des données d'exemple
 ```
+
+## In English
+
+BornageFlow is a QGIS plugin for land demarcation surveys in Morocco. It turns a DAT file into parcels and boundary points, joins Excel data, reads DXF plans, packages the project for QField, timestamps every status change and merges later deliveries without losing field results. The interface is in French; contributions are welcome in French or English.
 
 ## Licence
 
-GNU GPL v2 ou ultérieure — voir [LICENSE](LICENSE).
+GNU GPL v2 ou ultérieure, voir [LICENSE](LICENSE). Les fonds de carte appartiennent à Google, Microsoft et Esri, et Apple Maps à Apple : vérifiez leurs conditions d'utilisation.
