@@ -24,7 +24,8 @@ class _TooOldQgis:
         msg = (f"BornageFlow nécessite QGIS {self.min_txt} ou supérieur.\n"
                f"Version détectée : {self.current}.\n\n"
                "Le plugin est désactivé. Mettez à jour QGIS pour l'utiliser.")
-        QTimer.singleShot(0, lambda: QMessageBox.critical(self.iface.mainWindow(), "BornageFlow — QGIS trop ancien", msg))
+        QTimer.singleShot(0, lambda: QMessageBox.critical(
+            self.iface.mainWindow(), "BornageFlow — QGIS trop ancien", msg))
 
     def unload(self):
         pass

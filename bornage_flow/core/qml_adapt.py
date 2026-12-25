@@ -12,7 +12,8 @@ sont retrouvés par préfixe parmi les champs joints de l'état juridique.
 """
 import re
 import unicodedata
-import xml.etree.ElementTree as ET
+# QML locaux du plugin uniquement ; les entités XML sont refusées par _parse_root().
+import xml.etree.ElementTree as ET  # nosec B405
 
 from .constants import DEFAULT_STATUT, F_DXF, F_LEGIBLE, F_OBS, F_STATUT, F_TITREF
 
@@ -59,9 +60,18 @@ def normalize(root):
     return root
 
 
+def _parse_root(path):
+    """Lit un QML et refuse toute déclaration d'entité (protection XXE / billion laughs)."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if b"<!ENTITY" in data.upper():
+        raise ValueError("QML refusé : déclaration d'entité XML non autorisée (%s)" % path)
+    return ET.fromstring(data)  # nosec B314
+
+
 def load_qml(path):
     """QML normalisé, prêt pour importNamedStyle()."""
-    return DOCTYPE + ET.tostring(normalize(ET.parse(path).getroot()), encoding="unicode")
+    return DOCTYPE + ET.tostring(normalize(_parse_root(path)), encoding="unicode")
 
 
 def _q(name):
@@ -119,7 +129,7 @@ def adapt_parcelles(qml_path, fields, dxf_field=""):
     """fields : champs de l'étiquette, dans l'ordre d'affichage (voir ordered()).
 
     dxf_field : champ « Consistance DXF » ajouté en dernière ligne (avant l'observation)."""
-    root = normalize(ET.parse(qml_path).getroot())
+    root = normalize(_parse_root(qml_path))
     obs_empty = f'({_q(F_OBS)} IS NULL OR {_q(F_OBS)} = \'\')'
     obs_filled = f'({_q(F_OBS)} IS NOT NULL AND {_q(F_OBS)} <> \'\')'
 

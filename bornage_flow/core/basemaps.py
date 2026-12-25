@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 from qgis.core import QgsBilinearRasterResampler, QgsProject, QgsRasterLayer
 
+from .log import log_ignored
 from .constants import BASEMAPS_GROUP
 
 # (nom, URL du service, zoom min, zoom max, coché ?)
@@ -34,14 +35,14 @@ def _make_zoomable(lyr):
     try:
         lyr.setScaleBasedVisibility(False)
     except Exception:
-        pass
+        log_ignored("(core/basemaps.py)")
     try:
         rf = lyr.resampleFilter()
         if rf is not None:
             rf.setZoomedInResampler(QgsBilinearRasterResampler())
             rf.setZoomedOutResampler(QgsBilinearRasterResampler())
     except Exception:       # esthétique seulement
-        pass
+        log_ignored("(core/basemaps.py)")
 
 
 def _fresh_group_at_bottom():

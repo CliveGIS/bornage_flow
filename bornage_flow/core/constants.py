@@ -6,8 +6,16 @@ F_STATUT = "Statut_Bornage"
 F_OBS = "Observation_Bornage"
 F_LEGIBLE = "Bornage_Legible"
 F_DXF = "Consistance_DXF"
+F_TEL = "Telephone"
+F_TRANCHE = "Tranche"
+F_DATE = "Date_Bornage"
+BACKUP_DIR = "SAUVEGARDES"
 DXF_NAME = "DXF"
-STATUTS = ["Positif", "Négatif", "Sans Résultat"]
+S_POSITIF = "Positif"
+S_RETOUR = "Retour"
+# (description affichée dans le formulaire, valeur enregistrée)
+STATUTS = [("Positif", S_POSITIF), ("Négatif", "Négatif"), ("Retour Terrain", S_RETOUR),
+           ("Sans Résultat", "Sans Résultat")]
 DEFAULT_STATUT = "Sans Résultat"
 DETAILS_GROUP = "DETAILS_BORNAGE"
 DETAILS_GPKG = "DETAILS_BORNAGE.gpkg"

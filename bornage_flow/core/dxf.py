@@ -4,13 +4,14 @@ import os
 from collections import Counter
 
 from qgis.core import (
-    QgsCoordinateTransform, QgsFeature, QgsGeometry, QgsProject,
+    QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeature, QgsGeometry, QgsProject,
     QgsSpatialIndex, QgsVectorLayer,
 )
 
+from .log import log_ignored
 from .compat import NULL
 from .constants import CRS, DXF_NAME, F_DXF
-from .joiner import JoinError, _check, _ensure_fields, _write
+from .joiner import _check, _ensure_fields, _write
 from .layers import LayerError, write_gpkg
 
 NO_LAYER = "(sans layer)"
@@ -66,11 +67,14 @@ def _source_layer(path):
         if ds is not None:
             names = [ds.GetLayerByIndex(i).GetName() for i in range(ds.GetLayerCount())]
     except Exception:
-        pass
+        log_ignored("(core/dxf.py)")
     name = next((n for n in names if n.lower() == "entities"), names[0] if names else "entities")
-    src = QgsVectorLayer(f"{path}|layername={name}", "dxf_source", "ogr")
+    options = QgsVectorLayer.LayerOptions()
+    options.skipCrsValidation = True        # un DXF n'a pas de SCR : évite l'alerte « Le SCR n'est pas défini »
+    src = QgsVectorLayer(f"{path}|layername={name}", "dxf_source", "ogr", options)
     if not src.isValid():
         raise LayerError("DXF illisible : QGIS/GDAL n'a pas pu l'ouvrir.")
+    src.setCrs(QgsCoordinateReferenceSystem(CRS))
     return src
 
 
@@ -96,12 +100,12 @@ def import_lines(dxf_path):
             try:
                 g.convertToStraightSegment()
             except Exception:
-                pass
+                log_ignored("(core/dxf.py)")
         try:
             g.get().dropZValue()
             g.get().dropMValue()
         except Exception:
-            pass
+            log_ignored("(core/dxf.py)")
         if not g.isMultipart():
             g.convertToMultiType()
         nf = QgsFeature(mem.fields())
@@ -140,7 +144,7 @@ def delete_layers(layer, names):
     try:
         layer.dataProvider().reloadData()
     except Exception:
-        pass
+        log_ignored("(core/dxf.py)")
     layer.updateExtents()
     layer.triggerRepaint()
     return len(ids)

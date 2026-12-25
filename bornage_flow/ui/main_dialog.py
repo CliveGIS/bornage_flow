@@ -1,20 +1,24 @@
 # -*- coding: utf-8 -*-
 import os
+from datetime import date
 
 from qgis.core import QgsCoordinateTransform, QgsProject, QgsVectorLayer
-from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtCore import Qt, QUrl, pyqtSignal
+from qgis.PyQt.QtGui import QDesktopServices
 from qgis.PyQt.QtWidgets import (
-    QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
     QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from ..core.log import log_ignored
 from ..core import basemaps as basemaps_core
 from ..core import details as details_core
 from ..core import dxf as dxf_core
-from ..core import joiner, layers, styles
+from ..core import guide as guide_core
+from ..core import joiner, layers, monthly, qfield as qfield_core, styles, tracking
 from ..core.compat import enum as _enum
-from ..core.constants import DXF_NAME, F_LEGIBLE, F_TITREF
+from ..core.constants import BACKUP_DIR, DXF_NAME, F_LEGIBLE
 from ..core.dat_parser import parse_dat, parse_prefixes, scan_prefixes
 from ..core.tables import TableError, list_sheets, read_table
 
@@ -29,6 +33,8 @@ USER_CHECKABLE = _q("ItemFlag", "ItemIsUserCheckable")
 WAIT_CURSOR = _q("CursorShape", "WaitCursor")
 USER_ROLE = _q("ItemDataRole", "UserRole")
 NO_FRAME = _enum(QFrame, "Shape", "NoFrame")
+YES = _enum(QMessageBox, "StandardButton", "Yes")
+NO = _enum(QMessageBox, "StandardButton", "No")
 
 # Couleurs tirées de la palette QGIS (clair ou sombre) : jamais de blanc/noir codé en dur.
 QSS = """
@@ -71,18 +77,18 @@ def _scroll(widget):
 
 
 def _new_card():
-    l = QLabel()
-    l.setWordWrap(True)
-    l.setVisible(False)
-    l.setTextInteractionFlags(_q("TextInteractionFlag", "TextSelectableByMouse"))
-    return l
+    lab = QLabel()
+    lab.setWordWrap(True)
+    lab.setVisible(False)
+    lab.setTextInteractionFlags(_q("TextInteractionFlag", "TextSelectableByMouse"))
+    return lab
 
 
 def _hint(text):
-    l = QLabel(text)
-    l.setObjectName("hint")
-    l.setWordWrap(True)
-    return l
+    lab = QLabel(text)
+    lab.setObjectName("hint")
+    lab.setWordWrap(True)
+    return lab
 
 
 class TablePicker(QWidget):
@@ -95,7 +101,7 @@ class TablePicker(QWidget):
         self._path = ""
         self.path_edit = QLineEdit()
         self.path_edit.setReadOnly(True)
-        self.path_edit.setPlaceholderText("Fichier Excel (.xlsx, .xls, .ods) ou CSV — 1re ligne = noms de colonnes")
+        self.path_edit.setPlaceholderText("Excel (.xlsx), ODS ou CSV, noms de colonnes en 1re ligne")
         browse = QPushButton("Parcourir…")
         browse.clicked.connect(self._browse)
         self.sheet = QComboBox()
@@ -111,7 +117,7 @@ class TablePicker(QWidget):
         g.addWidget(browse, 0, 2)
         g.addWidget(QLabel("Feuille"), 1, 0)
         g.addWidget(self.sheet, 1, 1, 1, 2)
-        g.addWidget(QLabel("Colonne ID"), 2, 0)
+        g.addWidget(QLabel("Colonne titref"), 2, 0)
         g.addWidget(self.idcol, 2, 1, 1, 2)
         g.setColumnStretch(1, 1)
 
@@ -165,9 +171,10 @@ class BornageFlowDialog(QDialog):
         self.iface = iface
         self._parcelles_id = None
         self._dxf_id = None
+        self._qf_auto = ""
         self._out_dir = ""          # dossier de travail (celui du DAT / du DXF)
         self.setWindowTitle("BornageFlow")
-        self.resize(720, 560)
+        self.resize(780, 560)
         self.setMinimumSize(640, 420)
         self.setStyleSheet(QSS)
 
@@ -178,11 +185,19 @@ class BornageFlowDialog(QDialog):
         head = QHBoxLayout()
         t = QLabel("BornageFlow")
         t.setObjectName("title")
-        s = QLabel("DAT → Parcelles & Bornes → jointures → DXF → détails → fonds")
+        s = QLabel("DAT → Parcelles & Bornes → jointures → DXF → détails → fonds → QField")
         s.setObjectName("hint")
         head.addWidget(t)
         head.addWidget(s)
         head.addStretch(1)
+        self.help_button = QPushButton("Aide")
+        self.help_button.setObjectName("link")
+        self.help_button.setAutoDefault(False)
+        menu = QMenu(self.help_button)
+        menu.addAction("Guide d'utilisation").triggered.connect(self._open_guide)
+        menu.addAction("Essayer avec un exemple…").triggered.connect(self._copy_example)
+        self.help_button.setMenu(menu)
+        head.addWidget(self.help_button)
         root.addLayout(head)
 
         self.tabs = QTabWidget()
@@ -193,6 +208,7 @@ class BornageFlowDialog(QDialog):
         self.tabs.addTab(_scroll(self._tab_dxf()), "5 · DXF")
         self.tabs.addTab(_scroll(self._tab_details()), "6 · Détails")
         self.tabs.addTab(_scroll(self._tab_basemaps()), "7 · Fonds")
+        self.tabs.addTab(_scroll(self._tab_qfield()), "8 · QField")
         bar = self.tabs.tabBar()
         # Gras via la police du widget et non via le QSS : en Qt5 (QGIS 3.x) un « font-weight » QSS rend le texte
         # plus large que l'onglet calculé avec la police normale, d'où le texte rogné.
@@ -210,6 +226,8 @@ class BornageFlowDialog(QDialog):
             self._refresh_label_fields()
         elif i == 5 and not self.det_dir.text().strip():
             self.det_dir.setText(self._default_details_dir())
+        elif i == 7:
+            self._refresh_qfield()
 
     def _zoom_to(self, layer):
         """Zoom sur la couche, en convertissant l'emprise vers le CRS du canvas (ex. fonds en EPSG:3857)."""
@@ -221,24 +239,45 @@ class BornageFlowDialog(QDialog):
                 tr = QgsCoordinateTransform(layer.crs(), dest, QgsProject.instance().transformContext())
                 ext = tr.transformBoundingBox(ext)
             except Exception:
-                pass
+                log_ignored("(ui/main_dialog.py)")
         canvas.setExtent(ext)
         canvas.refresh()
 
     def _warn(self, msg):
         QMessageBox.warning(self, "BornageFlow", msg)
 
+    def _ask(self, msg):
+        return QMessageBox.question(self, "BornageFlow", msg, YES | NO, NO) == YES
+
     def _work_layer(self):
         """Couche Parcelles : celle de l'étape 1, sinon une couche du projet ayant le champ titref."""
         prj = QgsProject.instance()
         if self._parcelles_id:
-            l = prj.mapLayer(self._parcelles_id)
-            if l is not None and l.isValid():
-                return l
-        cands = [l for l in prj.mapLayers().values()
-                 if isinstance(l, QgsVectorLayer) and l.isValid() and l.fields().indexOf(F_TITREF) >= 0]
-        cands.sort(key=lambda l: l.name() != "Parcelles")
+            lyr = prj.mapLayer(self._parcelles_id)
+            if lyr is not None and lyr.isValid():
+                return lyr
+        cands = layers.find_parcelles()
         return cands[0] if cands else None
+
+    # ------------------------------------------------------------ aide
+    def _open_guide(self):
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(guide_core.GUIDE)):
+            self._warn(f"Le guide n'a pas pu s'ouvrir. Il se trouve ici :\n{guide_core.GUIDE}")
+
+    def _copy_example(self):
+        folder = QFileDialog.getExistingDirectory(self, "Où créer le dossier d'exemple ?", "")
+        if not folder:
+            return
+        try:
+            dat = guide_core.copy_example(folder)
+        except OSError as e:
+            self._warn(f"Le dossier d'exemple n'a pas pu être créé : {e}")
+            return
+        self.tabs.setCurrentIndex(0)
+        self.dat_edit.setText(dat)
+        self._detect_prefix(dat)
+        _card(self.card1, "ok", "<b>Exemple prêt</b> (données fictives) : cliquez sur « Importer et convertir ».<br>"
+              f"<small>Les fichiers Excel et DXF des étapes 2, 3 et 5 sont dans : {os.path.dirname(dat)}</small>")
 
     NO_LAYER = ("Aucune couche Parcelles trouvée.<br>Importez d'abord un fichier DAT (étape 1), "
                 "ou chargez une couche contenant le champ « titref ».")
@@ -249,8 +288,8 @@ class BornageFlowDialog(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(8)
-        v.addWidget(_hint("Choisissez le fichier DAT/TXT : il est lu automatiquement puis converti en "
-                          "Parcelles (GeoPackage, EPSG:26191) et Bornes (CSV), enregistrés dans son dossier."))
+        v.addWidget(_hint("Choisissez le DAT : il crée les Parcelles et les Bornes. "
+                          "Pour une nouvelle livraison, ouvrez d'abord le projet en cours."))
         row = QHBoxLayout()
         row.addWidget(QLabel("Fichier DAT"))
         self.dat_edit = QLineEdit()
@@ -267,8 +306,8 @@ class BornageFlowDialog(QDialog):
         self.prefix_edit.setPlaceholderText("ex. P, Plle — détecté automatiquement, modifiable (vide = aucun)")
         row2.addWidget(self.prefix_edit, 1)
         v.addLayout(row2)
-        self.prefix_info = _hint("Le titref doit être un numéro seul (774). Un préfixe comme P774 ou Plle774 "
-                                 "est détecté à l'ouverture du fichier puis retiré à l'import.")
+        self.prefix_info = _hint("Le titref est un numéro seul (774). Un préfixe comme P774 est détecté "
+                                 "et retiré à l'import.")
         v.addWidget(self.prefix_info)
         go = QPushButton("Importer et convertir")
         go.setObjectName("primary")
@@ -313,9 +352,26 @@ class BornageFlowDialog(QDialog):
             _card(self.card1, "err", f"Le dossier du fichier DAT n'est pas accessible en écriture :<br>{out_dir}")
             return
         stem = os.path.splitext(os.path.basename(path))[0]
-        QApplication.setOverrideCursor(WAIT_CURSOR)
+        target = os.path.join(out_dir, f"{stem}_parcelles.gpkg")
         try:
             result = parse_dat(path, parse_prefixes(self.prefix_edit.text()))
+            old = monthly.previous_layer(self._work_layer(), target)
+            plan = monthly.make_plan(old, result) if old is not None else None
+        except Exception as e:
+            _card(self.card1, "err", f"<b>Échec de l'import</b><br>{e}")
+            return
+        saved = ""
+        if plan is not None and plan.n_done:            # du travail existe déjà : ne jamais l'écraser en silence
+            choice = self._ask_update(plan)
+            if choice == "update":
+                self._run_update(plan.layer, result)
+                return
+            if choice != "new":
+                return
+        QApplication.setOverrideCursor(WAIT_CURSOR)
+        try:
+            if plan is not None and plan.n_done and os.path.isfile(target):
+                saved = monthly.backup(target)
             layers.prepare_project_crs()
             exp = layers.export(result, out_dir, stem)
             styles.apply_bornes_style(exp.bornes)
@@ -328,8 +384,10 @@ class BornageFlowDialog(QDialog):
             _card(self.card1, "err", f"<b>Échec de l'import</b><br>{e}")
             return
         QApplication.restoreOverrideCursor()
-        notes = list(result.warnings)
-        pre = (f"<br>Préfixe supprimé : " + ", ".join(f"{p} ({n})" for p, n in result.stripped.items())
+        notes = list(result.warnings) + self._duplicate_notes(result)
+        if saved:
+            notes.append(f"Ancien fichier sauvegardé : {BACKUP_DIR}/{os.path.basename(saved)}")
+        pre = ("<br>Préfixe supprimé : " + ", ".join(f"{p} ({n})" for p, n in result.stripped.items())
                if result.stripped else "")
         if exp.skipped:
             notes.append(f"{len(exp.skipped)} parcelle(s) sans polygone valide ignorée(s).")
@@ -341,16 +399,95 @@ class BornageFlowDialog(QDialog):
               f"Dossier : {out_dir}</small>{pre}{extra}")
         self.tabs.setCurrentIndex(1)
 
+    @staticmethod
+    def _duplicate_notes(result):
+        dup = monthly.duplicates(result)
+        if not dup:
+            return []
+        more = " …" if len(dup) > 10 else ""
+        return ["Titref en double dans le DAT, à vérifier : "
+                + ", ".join(f"{k} ({n} fois)" for k, n in dup[:10]) + more]
+
+    def _ask_update(self, plan):
+        """'update', 'new' ou '' (annulé)."""
+        box = QMessageBox(self)
+        box.setWindowTitle("BornageFlow — nouvelle livraison")
+        box.setText("Une couche Parcelles contient déjà du travail "
+                    f"({plan.n_done} parcelle(s) traitée(s) ou légible(s)).")
+        info = (f"Avec ce DAT :\n• {plan.n_common} parcelle(s) déjà présentes : résultats conservés\n"
+                f"• {plan.n_new} nouvelle(s) parcelle(s) ajoutée(s)\n")
+        if plan.n_absent:
+            info += f"• {plan.n_absent} parcelle(s) absentes de ce DAT : conservées\n"
+        if not plan.n_common:
+            info += "\nAttention : aucun numéro en commun. Est-ce bien la même sous-zone ?\n"
+        box.setInformativeText(info + "\nUne copie de sécurité est faite avant toute modification.")
+        upd = box.addButton("Mettre à jour", _enum(QMessageBox, "ButtonRole", "AcceptRole"))
+        new = box.addButton("Nouvelle couche", _enum(QMessageBox, "ButtonRole", "DestructiveRole"))
+        cancel = box.addButton("Annuler", _enum(QMessageBox, "ButtonRole", "RejectRole"))
+        box.setDefaultButton(upd if plan.n_common else cancel)
+        box.setEscapeButton(cancel)
+        (getattr(box, "exec", None) or box.exec_)()
+        clicked = box.clickedButton()
+        return "update" if clicked == upd else "new" if clicked == new else ""
+
+    def _run_update(self, lyr, result):
+        QApplication.setOverrideCursor(WAIT_CURSOR)
+        try:
+            res = monthly.update(lyr, result)
+            if QgsProject.instance().mapLayer(lyr.id()) is None:     # rechargée depuis le dossier
+                layers.prepare_project_crs()
+                layers.add_to_project(lyr)
+                layers.enable_feature_count(lyr)
+            styles.apply_bornes_style(res.bornes)
+            layers.add_to_project(res.bornes, visible=False)
+            self._parcelles_id = lyr.id()
+            self._out_dir = os.path.dirname(qfield_core.layer_file(lyr))    # le dossier de travail ne change pas
+            self._zoom_to(lyr)
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            _card(self.card1, "err", f"<b>Échec de la mise à jour</b><br>{e}")
+            return
+        QApplication.restoreOverrideCursor()
+        notes = list(result.warnings) + self._duplicate_notes(result)
+        if res.skipped:
+            notes.append(f"{len(res.skipped)} parcelle(s) du DAT sans polygone valide : non dessinée(s).")
+        if res.n_moved:
+            notes.append(f"{res.n_moved} parcelle(s) dont les limites ont changé dans ce DAT : limites mises à jour.")
+        if res.n_absent:
+            notes.append(f"{res.n_absent} parcelle(s) absentes de ce DAT : conservées.")
+        extra = "<br><span style='color:#D97706'>" + "<br>".join(notes[:8]) + "</span>" if notes else ""
+        _card(self.card1, "ok",
+              f"<b>Parcelles mises à jour</b><br><b>{res.n_kept}</b> conservée(s) avec leurs résultats + "
+              f"<b>{res.n_added}</b> nouvelle(s) · {res.n_bornes} Bornes<br>"
+              f"<small>{os.path.basename(qfield_core.layer_file(lyr))}<br>Dossier : {self._out_dir}<br>"
+              f"Copie de sécurité : {BACKUP_DIR}/{os.path.basename(res.backup)}</small>{extra}")
+        self.tabs.setCurrentIndex(1)
+
     # ------------------------------------------------------------ onglet 2
     def _tab_legible(self):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(8)
-        v.addWidget(_hint("Liste Excel des parcelles éligibles au bornage. « Bornage_Legible » vaut OUI si le "
-                          "titref existe dans l'Excel, sinon NULL. Votre style est ensuite appliqué."))
+        v.addWidget(_hint("Choisissez l'Excel des parcelles à borner. Elles passent à « légible » "
+                          "et les couleurs s'appliquent."))
         self.pick2 = TablePicker()
         v.addWidget(self.pick2)
+        self.keep_check = QCheckBox("Garder les parcelles déjà légibles (livraisons précédentes)")
+        self.keep_check.setChecked(True)
+        self.keep_check.setToolTip("Décochez pour repartir de zéro avec cet Excel, "
+                                   "par exemple après une erreur de fichier.")
+        v.addWidget(self.keep_check)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Tranche"))
+        self.tranche_edit = QLineEdit()
+        self._auto_tranche = ""
+        self._refresh_tranche()
+        self.tranche_edit.setPlaceholderText("ex. 24/12/2026 (vide = pas de tranche)")
+        self.tranche_edit.setToolTip("Date du jour, proposée automatiquement et modifiable. "
+                                     "Écrite dans le champ « Tranche » des nouvelles parcelles.")
+        row.addWidget(self.tranche_edit, 1)
+        v.addLayout(row)
         go = QPushButton("Joindre")
         go.setObjectName("primary")
         go.clicked.connect(self._run_legible)
@@ -361,7 +498,9 @@ class BornageFlowDialog(QDialog):
         return w
 
     def _recap_html(self, rec, title):
-        extra = ""
+        extra = f"<br>▸ <b>{rec.kept}</b> déjà légible(s) auparavant, conservée(s)" if rec.kept else ""
+        if rec.phones:
+            extra += f"<br>▸ <b>{rec.phones}</b> téléphone(s) saisi(s) sur le terrain, conservé(s)"
         if rec.multi:
             extra += f"<br>▸ <b>{rec.multi}</b> parcelle(s) avec plusieurs lignes (valeurs jointes par « | »)"
         if rec.deduped:
@@ -374,6 +513,16 @@ class BornageFlowDialog(QDialog):
                 f"▸ <b>{rec.only_layer}</b> parcelle(s) dans Parcelles, absentes de l'Excel<br>"
                 f"▸ <b>{rec.only_table}</b> parcelle(s) dans l'Excel, absentes de Parcelles{extra}{ids}")
 
+    def _refresh_tranche(self):
+        """Date du jour (jj/mm/aaaa), sauf si l'utilisateur a saisi autre chose."""
+        if self.tranche_edit.text() == self._auto_tranche:
+            self._auto_tranche = date.today().strftime("%d/%m/%Y")
+            self.tranche_edit.setText(self._auto_tranche)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._refresh_tranche()     # fenêtre rouverte un autre jour
+
     def _run_legible(self):
         t = self.pick2.table()
         if t is None:
@@ -384,7 +533,9 @@ class BornageFlowDialog(QDialog):
             _card(self.card2, "warn", self.NO_LAYER)
             return
         try:
-            rec = joiner.join_legible(lyr, t, self.pick2.id_index())
+            rec = joiner.join_legible(lyr, t, self.pick2.id_index(), self.keep_check.isChecked(),
+                                      self.tranche_edit.text())
+            tracking.ensure_date_field(lyr)     # avant le style, qui configure le formulaire
         except Exception as e:
             _card(self.card2, "err", f"<b>Échec de la jointure</b><br>{e}")
             return
@@ -392,12 +543,14 @@ class BornageFlowDialog(QDialog):
         kind = "ok"
         try:
             styles.apply_parcelles_style(lyr)
-            html += ("<br><small>Style appliqué. Les parcelles non éligibles sont masquées : cochez "
-                     "« NOT LEGIBLE » dans la légende pour les afficher. Le décompte apparaît à côté de chaque règle.</small>")
+            html += ("<br><small>Style appliqué. Les parcelles non légibles sont masquées : cochez "
+                     "« NOT LEGIBLE » dans la légende pour les afficher. "
+                     "Le décompte apparaît à côté de chaque règle.</small>")
         except Exception as e:
             kind = "warn"
             html += f"<br>Jointure faite, mais le style n'a pas pu être appliqué : {e}"
-        _card(self.card2, kind, html)
+        summary = monthly.progress_html(lyr)
+        _card(self.card2, kind, html + (f"<br><br>{summary}" if summary else ""))
 
     # ------------------------------------------------------------ onglet 3
     def _tab_juridique(self):
@@ -405,8 +558,8 @@ class BornageFlowDialog(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(8)
-        v.addWidget(_hint("Jointure de l'état juridique sur le titref. Si un ID apparaît sur plusieurs lignes, "
-                          "les valeurs distinctes de chaque champ sont concaténées avec « | » (les doublons sont supprimés)."))
+        v.addWidget(_hint("Choisissez l'Excel « État juridique » : il ajoute nom, prénom, téléphone… aux parcelles. "
+                          "Une case vide n'efface rien."))
         self.pick3 = TablePicker()
         self.pick3.loaded.connect(self._fill_fields)
         self.pick3.idcol.currentIndexChanged.connect(self._fill_fields)
@@ -466,6 +619,8 @@ class BornageFlowDialog(QDialog):
                 if self.fields_list.item(i).checkState() == CHECKED]
         try:
             rec = joiner.join_etat_juridique(lyr, t, self.pick3.id_index(), cols)
+            layers.setup_form(lyr)          # les champs joints prennent leur place dans le formulaire
+            layers.persist_style(lyr)
         except Exception as e:
             _card(self.card3, "err", f"<b>Échec de la jointure</b><br>{e}")
             return
@@ -476,7 +631,7 @@ class BornageFlowDialog(QDialog):
         self._refresh_label_fields()
 
     # ------------------------------------------------------------ onglet 4
-    LABEL_ROWS = (("id", "ID parcelle", False), ("nom", "Nom requérant", True),
+    LABEL_ROWS = (("id", "Titref", False), ("nom", "Nom requérant", True),
                   ("prenom", "Prénom requérant", True), ("parcelle", "Nom parcelle", True),
                   ("dxf", "Consistance DXF", True))
 
@@ -485,10 +640,7 @@ class BornageFlowDialog(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(8)
-        v.addWidget(_hint("Choisissez les champs exacts de la couche Parcelles à afficher dans l'étiquette "
-                          "(leur nom varie selon l'Excel). Affichage, un champ par ligne : ID, Prénom, Nom, "
-                          "Nom parcelle, Consistance DXF (si renseignée) ; l'observation s'ajoute en rouge "
-                          "quand elle existe."))
+        v.addWidget(_hint("Choisissez ce qui s'affiche sur chaque parcelle. L'observation s'ajoute en rouge."))
         g = QGridLayout()
         g.setHorizontalSpacing(8)
         g.setVerticalSpacing(6)
@@ -538,7 +690,7 @@ class BornageFlowDialog(QDialog):
             return
         lm = {k: (cb.itemData(cb.currentIndex()) or "") for k, cb in self.lbl_combos.items()}
         if not lm.get("id"):
-            _card(self.card4, "warn", "Choisissez le champ ID parcelle.")
+            _card(self.card4, "warn", "Choisissez le champ titref.")
             return
         try:
             used = styles.apply_parcelles_style(lyr, lm)
@@ -553,9 +705,8 @@ class BornageFlowDialog(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(8)
-        v.addWidget(_hint("Plan parcellaire DXF : seules les lignes sont conservées (points ignorés), dans un "
-                          "GeoPackage à côté du DXF (le DXF d'origine n'est jamais modifié). Supprimez ensuite les "
-                          "layers inutiles, puis détectez les entités qui chevauchent chaque parcelle."))
+        v.addWidget(_hint("Importez le plan parcellaire (DXF), supprimez les layers inutiles, puis détectez "
+                          "ce que contient chaque parcelle."))
         row = QHBoxLayout()
         row.addWidget(QLabel("Fichier DXF"))
         self.dxf_edit = QLineEdit()
@@ -595,12 +746,12 @@ class BornageFlowDialog(QDialog):
     def _dxf_layer(self):
         prj = QgsProject.instance()
         if self._dxf_id:
-            l = prj.mapLayer(self._dxf_id)
-            if l is not None and l.isValid():
-                return l
-        for l in prj.mapLayersByName(DXF_NAME):
-            if isinstance(l, QgsVectorLayer) and l.isValid():
-                return l
+            lyr = prj.mapLayer(self._dxf_id)
+            if lyr is not None and lyr.isValid():
+                return lyr
+        for lyr in prj.mapLayersByName(DXF_NAME):
+            if isinstance(lyr, QgsVectorLayer) and lyr.isValid():
+                return lyr
         return None
 
     NO_DXF = "Importez d'abord les lignes du DXF (bouton « Importer les lignes »)."
@@ -684,7 +835,8 @@ class BornageFlowDialog(QDialog):
                 f"▸ <b>{rec.without_dxf}</b> parcelle(s) sans aucune entité")
         if rec.by_layer:
             top = sorted(rec.by_layer.items(), key=lambda kv: -kv[1])[:10]
-            html += "<br><small>Parcelles concernées par layer : " + ", ".join(f"{k} ({n})" for k, n in top) + "</small>"
+            html += ("<br><small>Parcelles concernées par layer : " + ", ".join(f"{k} ({n})" for k, n in top)
+                     + "</small>")
         kind = "ok"
         if lyr.fields().indexOf(F_LEGIBLE) >= 0:
             try:
@@ -710,12 +862,10 @@ class BornageFlowDialog(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(8)
-        v.addWidget(_hint("Pendant le bornage, de nouveaux détails peuvent apparaître sur le terrain. Cette étape crée "
-                          "le groupe « DETAILS_BORNAGE » avec 3 couches vides (Polygones, Lignes, Points), chacune avec "
-                          "un seul champ « Name » (affiché en étiquette), dans un même GeoPackage. Votre style préféré "
-                          "est appliqué à chaque couche."))
+        v.addWidget(_hint("Crée trois couches (polygones, lignes, points) pour dessiner les détails du terrain. "
+                          "Les détails existants sont conservés."))
         row = QHBoxLayout()
-        row.addWidget(QLabel("Dossier du GeoPackage"))
+        row.addWidget(QLabel("Dossier"))
         self.det_dir = QLineEdit()
         self.det_dir.setPlaceholderText("Dossier où enregistrer DETAILS_BORNAGE.gpkg")
         b = QPushButton("Parcourir…")
@@ -723,8 +873,6 @@ class BornageFlowDialog(QDialog):
         row.addWidget(self.det_dir, 1)
         row.addWidget(b)
         v.addLayout(row)
-        v.addWidget(_hint("Si DETAILS_BORNAGE.gpkg existe déjà dans ce dossier, il n'est jamais écrasé : "
-                          "les détails déjà saisis sont conservés et rechargés."))
         go = QPushButton("Créer le groupe DETAILS_BORNAGE")
         go.setObjectName("primary")
         go.clicked.connect(self._run_details)
@@ -766,10 +914,7 @@ class BornageFlowDialog(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(8)
-        v.addWidget(_hint("Ajoute le groupe « BASEMAPS » avec 3 fonds de carte en ligne, placé tout en bas de la "
-                          "légende pour que vos couches restent au-dessus : Google Satellite Hybrid (affiché), "
-                          "Bing VirtualEarth et Esri Satellite (décochés : cochez-les pour changer de fond). "
-                          "Une connexion Internet est nécessaire."))
+        v.addWidget(_hint("Ajoute trois images satellite sous vos couches. Internet est nécessaire."))
         go = QPushButton("Ajouter les fonds de carte")
         go.setObjectName("primary")
         go.clicked.connect(self._run_basemaps)
@@ -791,3 +936,117 @@ class BornageFlowDialog(QDialog):
         if res.failed:
             html += "<br><span style='color:#D97706'>Non chargé : " + ", ".join(res.failed) + "</span>"
         _card(self.card7, "warn" if res.failed else "ok", html)
+
+    # ------------------------------------------------------------ onglet 8
+    def _tab_qfield(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(12, 12, 12, 12)
+        v.setSpacing(8)
+        v.addWidget(_hint("Enregistre le projet et crée le ZIP pour QField.<br>"
+                          "<b>Récupérez d'abord les saisies des téléphones.</b>"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Dossier de travail"))
+        self.qf_dir = QLineEdit()
+        self.qf_dir.setReadOnly(True)
+        self.qf_dir.setPlaceholderText("Dossier du DAT (rempli automatiquement)")
+        b = QPushButton("Parcourir…")
+        b.clicked.connect(self._browse_qfield)
+        row.addWidget(self.qf_dir, 1)
+        row.addWidget(b)
+        v.addLayout(row)
+        go = QPushButton("Enregistrer le projet et créer le ZIP")
+        go.setObjectName("primary")
+        go.clicked.connect(self._run_qfield)
+        v.addWidget(go)
+        self.card8 = _new_card()
+        v.addWidget(self.card8)
+        self.qf_open = QPushButton("Ouvrir le dossier")
+        self.qf_open.setVisible(False)
+        self.qf_open.clicked.connect(
+            lambda _=False: QDesktopServices.openUrl(QUrl.fromLocalFile(self.qf_dir.text())))
+        v.addWidget(self.qf_open)
+        v.addStretch(1)
+        return w
+
+    def _default_qfield_dir(self):
+        """Dossier du DAT = celui du GeoPackage des Parcelles (valable aussi sur un projet rouvert)."""
+        lyr = self._work_layer()
+        path = qfield_core.layer_file(lyr) if lyr is not None else None
+        if path and os.path.isfile(path):
+            return os.path.dirname(path)
+        return self._default_details_dir()
+
+    def _default_qfield_name(self, folder):
+        cur = qfield_core.current_project_in(folder)
+        if cur:
+            return cur
+        lyr = self._work_layer()
+        path = qfield_core.layer_file(lyr) if lyr is not None else None
+        stem = os.path.splitext(os.path.basename(path))[0] if path else ""
+        if stem.endswith("_parcelles"):
+            stem = stem[:-len("_parcelles")]
+        return (stem or os.path.basename(folder) or "Bornage") + ".qgz"
+
+    def _set_qfield_dir(self, folder):
+        if folder != self.qf_dir.text():
+            self.qf_open.setVisible(False)
+            self.card8.setVisible(False)
+        self.qf_dir.setText(folder)
+
+    def _refresh_qfield(self):
+        """À l'ouverture de l'onglet : suit le dossier des Parcelles, sinon garde le choix de l'utilisateur."""
+        auto = self._default_qfield_dir()
+        if auto and auto != self._qf_auto:
+            self._qf_auto = auto
+            self._set_qfield_dir(auto)
+
+    def _browse_qfield(self):
+        path = QFileDialog.getExistingDirectory(self, "Dossier de travail", self.qf_dir.text())
+        if path:
+            self._set_qfield_dir(path)
+
+    QF_BIG = 300 * 1024 * 1024      # au-delà, confirmation : le DAT est peut-être sur le Bureau ou dans Téléchargements
+
+    def _run_qfield(self):
+        folder = self.qf_dir.text()
+        if not folder:
+            _card(self.card8, "warn", "Importez d'abord un fichier DAT (étape 1), ou choisissez le dossier.")
+            return
+        self.qf_open.setVisible(False)
+        filename = self._default_qfield_name(folder)
+        if (os.path.exists(os.path.join(folder, filename))
+                and qfield_core.current_project_in(folder).lower() != filename.lower()):
+            if not self._ask(f"Un autre projet « {filename} » existe déjà dans ce dossier. Le remplacer ?"):
+                return
+        size = qfield_core.folder_size(folder) if os.path.isdir(folder) else 0
+        if size > self.QF_BIG and not self._ask(
+                f"Ce dossier pèse {qfield_core.human_size(size)} :\n{folder}\n\nCompresser tout son contenu ?"):
+            return
+        QApplication.setOverrideCursor(WAIT_CURSOR)
+        try:
+            res = qfield_core.build(folder, filename, self._work_layer())
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            _card(self.card8, "err", f"<b>Échec de l'export QField</b><br>{e}")
+            return
+        QApplication.restoreOverrideCursor()
+        html = (f"<b>Projet enregistré et ZIP prêt à envoyer</b><br>"
+                f"▸ Projet : <b>{os.path.basename(res.project_path)}</b><br>"
+                f"▸ ZIP : <b>{os.path.basename(res.zip_path)}</b> — {res.n_files} fichier(s), "
+                f"{qfield_core.human_size(res.size)}<br><small>Dossier : {folder}</small>")
+        if res.copied:
+            html += ("<br><small>Copié dans ce dossier (le projet utilise maintenant ces copies) : "
+                     + ", ".join(res.copied) + "</small>")
+        html += ("<br><small>Formulaire : Statut, Observation, Téléphone, bouton Apple Maps, titref, Date, "
+                 "puis les autres champs.</small>")
+        if res.search_button:
+            html += "<br><small>Recherche dans QField : bouton « N° », puis le numéro de parcelle.</small>"
+        if res.tel_created:
+            html += "<br><small>Aucun champ téléphone trouvé : « Téléphone » (vide) a été ajouté aux Parcelles.</small>"
+        if res.warnings:
+            html += "<br><span style='color:#D97706'>" + "<br>".join(res.warnings) + "</span>"
+        _card(self.card8, "warn" if res.warnings else "ok", html)
+        self.qf_open.setVisible(True)
+        QApplication.processEvents()                # la mise en page doit être à jour avant de défiler
+        self.tabs.currentWidget().ensureWidgetVisible(self.qf_open)
