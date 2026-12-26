@@ -8,6 +8,7 @@ from .step5_dxf import DxfStep
 from .step6_details import DetailsStep
 from .step7_existant import ExistantStep
 from .step8_qfield import QFieldStep
+from .step9_borneurs import BorneursStep
 
 ALL = (
     ImportStep,
@@ -18,4 +19,5 @@ ALL = (
     DetailsStep,
     ExistantStep,
     QFieldStep,
+    BorneursStep,
 )

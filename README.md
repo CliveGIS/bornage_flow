@@ -39,10 +39,11 @@ Installation manuelle : téléchargez `bornage_flow-<version>.zip`, puis *Extens
 | **Excel « état juridique »** | 3, facultatif | `titref`, puis vos colonnes : nom, prénom, téléphone… |
 | **DXF** | 5, facultatif | Plan parcellaire |
 | **SHP de l'existant** | 7, facultatif | Titres (polygones, champ `titref`) et bornes (points, champ `name`) |
+| **Excel des borneurs** | 9, facultatif | Trois colonnes : `titref`, borneur, date de bornage |
 
 La seule règle : le même numéro, le **titref**, dans tous les fichiers.
 
-## Les 8 étapes
+## Les 9 étapes
 
 | | Étape | Résultat |
 |---|---|---|
@@ -54,6 +55,7 @@ La seule règle : le même numéro, le **titref**, dans tous les fichiers.
 | 6 | Détails | Trois couches pour dessiner les découvertes du terrain |
 | 7 | Existant et fonds | Titres et bornes des riverains, images satellite Google, Bing et Esri |
 | 8 | QField | Projet enregistré et ZIP prêt pour les téléphones |
+| 9 | Borneurs | Borneur et date de bornage des parcelles positives et négatives, mis à jour depuis un Excel |
 
 Tout est expliqué dans le **guide d'utilisation** : options, structure des fichiers, téléphone, livraison suivante, problèmes fréquents. Il s'ouvre depuis le plugin, sans Internet : **Aide → Guide d'utilisation** ([source](bornage_flow/aide/guide.html)).
 

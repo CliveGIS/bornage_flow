@@ -9,15 +9,18 @@ F_DXF = "Consistance_DXF"
 F_TEL = "Telephone"
 F_TRANCHE = "Tranche"
 F_DATE = "Date_Bornage"
+F_AFFECTEE = "Parcelle_Affectee"
+F_PV = "Date_PV"
 BACKUP_DIR = "SAUVEGARDES"
 DXF_NAME = "DXF"
 S_POSITIF = "Positif"
+S_NEGATIF = "Négatif"
 S_RETOUR = "Retour"
 # (description affichée dans le formulaire, valeur enregistrée)
-STATUTS = [("Positif", S_POSITIF), ("Négatif", "Négatif"), ("Retour Terrain", S_RETOUR),
+STATUTS = [("Positif", S_POSITIF), ("Négatif", S_NEGATIF), ("Retour Terrain", S_RETOUR),
            ("Sans Résultat", "Sans Résultat")]
 DEFAULT_STATUT = "Sans Résultat"
-STATUT_COLORS = {S_POSITIF: "#28DC28", "Négatif": "#F01414", S_RETOUR: "#F2E600"}      # rapport du jour (QField)
+STATUT_COLORS = {S_POSITIF: "#28DC28", S_NEGATIF: "#F01414", S_RETOUR: "#F2E600"}      # rapport du jour (QField)
 DETAILS_GROUP = "DETAILS_BORNAGE"
 DETAILS_GPKG = "DETAILS_BORNAGE.gpkg"
 F_NAME = "Name"

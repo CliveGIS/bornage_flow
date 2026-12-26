@@ -31,7 +31,7 @@ ui/steps/                  un fichier par onglet
 ui/widgets.py              boutons, cartes, barre d'avancement
         │ appelle
         ▼
-core/  monthly  qfield  dxf  details  existant  basemaps      une fonction = une étape
+core/  monthly  qfield  borneurs  dxf  details  existant  basemaps      une fonction = une étape
         │
         ▼
 core/  joiner  tracking  styles                     jointures, dates, symbologie
@@ -62,6 +62,7 @@ Un module appelle ceux de son niveau ou des niveaux inférieurs. Une seule excep
 | `basemaps.py` | Fonds de carte | `BASEMAPS`, `add_basemaps` |
 | `qfield.py` | Projet et ZIP pour QField | `build` |
 | `apple_maps.py` | Bouton du formulaire | `button_element` |
+| `borneurs.py` | Borneur et date de bornage depuis un Excel | `update`, `parse_day` |
 | `guide.py` | Menu Aide | `copy_example` |
 | `progress.py` | Avancement des traitements longs | `track`, `phase`, `chunks` |
 
@@ -69,13 +70,14 @@ Un module appelle ceux de son niveau ou des niveaux inférieurs. Une seule excep
 
 ## Les règles du projet
 
-1. **Ne jamais perdre une saisie.** `Statut_Bornage`, `Observation_Bornage` et `Date_Bornage` appartiennent à l'utilisateur. Avant de modifier un fichier qui contient du travail, appelez `monthly.backup()`.
-2. **`core/` n'ouvre jamais de fenêtre.** Il renvoie un objet résultat ou lève une exception avec un message clair en français (`LayerError`, `JoinError`). L'interface l'affiche dans une carte verte, orange ou rouge.
-3. **Rejouable.** Relancer une étape ne crée ni doublon ni champ en trop. Créez les champs avec `_ensure_fields()`.
-4. **Un nom de champ s'écrit une seule fois**, dans `constants.py`. S'il est géré par le plugin, ajoutez-le aussi à `RESERVED` dans `joiner.py` : une colonne Excel du même nom ne pourra pas l'écraser.
-5. **QGIS 3.10 à 4.x.** Syntaxe Python 3.6 (pas de `:=` ni de `match`). Énumérations Qt par `compat.enum()`. Pas de `QVariant.String` : utilisez `compat.STRING`.
-6. **Aucune bibliothèque externe.**
-7. **Simple à l'écran.** Une phrase d'aide, un bouton principal, une carte de résultat. Couleurs de la palette QGIS pour le mode sombre.
+1. **Une date ne s'invente pas.** `Date_Bornage` (sortie terrain) vient de la saisie. `Date_PV` (date de bornage) vient de l'Excel de l'étape 9 ou d'une correction à la main.
+2. **Ne jamais perdre une saisie.** `Statut_Bornage`, `Observation_Bornage` et `Date_Bornage` appartiennent à l'utilisateur. Avant de modifier un fichier qui contient du travail, appelez `monthly.backup()`.
+3. **`core/` n'ouvre jamais de fenêtre.** Il renvoie un objet résultat ou lève une exception avec un message clair en français (`LayerError`, `JoinError`). L'interface l'affiche dans une carte verte, orange ou rouge.
+4. **Rejouable.** Relancer une étape ne crée ni doublon ni champ en trop. Créez les champs avec `_ensure_fields()`.
+5. **Un nom de champ s'écrit une seule fois**, dans `constants.py`. S'il est géré par le plugin, ajoutez-le aussi à `RESERVED` dans `joiner.py` : une colonne Excel du même nom ne pourra pas l'écraser.
+6. **QGIS 3.10 à 4.x.** Syntaxe Python 3.6 (pas de `:=` ni de `match`). Énumérations Qt par `compat.enum()`. Pas de `QVariant.String` : utilisez `compat.STRING`.
+7. **Aucune bibliothèque externe.**
+8. **Simple à l'écran.** Une phrase d'aide, un bouton principal, une carte de résultat. Couleurs de la palette QGIS pour le mode sombre.
 
 Piège à connaître : écrire par `dataProvider()`, comme `_write()`, ne déclenche pas les valeurs par défaut. C'est voulu : une jointure ne modifie pas `Date_Bornage`.
 
@@ -93,13 +95,13 @@ phase("Enregistrement du projet")                                               
 
 ## Ajouter une étape : exemple complet
 
-Ajoutons une étape 9 qui exporte un rapport CSV. Trois modifications suffisent. Cet exemple est vérifié : copiez-le, il fonctionne.
+Ajoutons une étape 10 qui exporte un rapport CSV. Trois modifications suffisent. Cet exemple est vérifié : copiez-le, il fonctionne.
 
 **1. Le métier**, dans un nouveau fichier `core/rapport.py` :
 
 ```python
 # -*- coding: utf-8 -*-
-"""Étape 9 : rapport CSV des parcelles livrées."""
+"""Étape 10 : rapport CSV des parcelles livrées."""
 import csv
 import os
 
@@ -135,11 +137,11 @@ def export(layer):
     return RapportResult(target, len(rows))
 ```
 
-**2. L'onglet**, dans un nouveau fichier `ui/steps/step9_rapport.py` :
+**2. L'onglet**, dans un nouveau fichier `ui/steps/step10_rapport.py` :
 
 ```python
 # -*- coding: utf-8 -*-
-"""Étape 9 : rapport CSV."""
+"""Étape 10 : rapport CSV."""
 from ...core import rapport
 from ..widgets import button, hint, new_card, page, show_card, small
 from .base import StepBase
@@ -152,18 +154,18 @@ class RapportStep(StepBase):
         w, v = page()
         hint(v, "Exporte les parcelles livrées et leurs résultats dans un fichier CSV.")
         button(v, "Exporter le rapport", self._run_rapport)
-        self.card9 = new_card(v)
+        self.card10 = new_card(v)
         v.addStretch(1)
         return w
 
     def _run_rapport(self):
-        lyr = self._require_layer(self.card9)
+        lyr = self._require_layer(self.card10)
         if lyr is None:
             return
-        with self._job(self.card9, "Échec du rapport") as job:
+        with self._job(self.card10, "Échec du rapport") as job:
             res = rapport.export(lyr)
         if job.ok:
-            show_card(self.card9, "ok", f"<b>{res.n_rows}</b> parcelle(s) exportée(s)" + small(res.path))
+            show_card(self.card10, "ok", f"<b>{res.n_rows}</b> parcelle(s) exportée(s)" + small(res.path))
 ```
 
 `_job` s'occupe de tout : barre d'avancement, curseur, erreurs affichées dans la carte.
@@ -171,7 +173,7 @@ class RapportStep(StepBase):
 **3. Le branchement**, dans `ui/steps/__init__.py` : importez la classe et ajoutez-la à la fin de `ALL`. Le numéro de l'onglet est automatique.
 
 ```python
-from .step9_rapport import RapportStep
+from .step10_rapport import RapportStep
 ```
 
 Ajoutez ensuite un test dans `tests/test_workflow.py`, une section dans `aide/guide.html` et une ligne dans `CHANGELOG.md`.

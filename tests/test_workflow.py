@@ -10,19 +10,20 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from qgis.core import NULL, QgsApplication, QgsFeatureRequest, QgsProject  # noqa: E402
+from qgis.core import NULL, QgsApplication, QgsFeatureRequest, QgsGeometry, QgsProject  # noqa: E402
 
 APP = QgsApplication([], True)
 APP.initQgis()
 
 from bornage_flow.core import (  # noqa: E402
-    basemaps, details, dxf, existant, guide, joiner, layers, monthly, progress, qfield, styles, tracking,
+    basemaps, borneurs, details, dxf, existant, guide, joiner, layers, monthly, progress, qfield, styles, tracking,
 )
 from bornage_flow.core.dat_parser import DatError, parse_dat, scan_prefixes  # noqa: E402
-from bornage_flow.core.tables import list_sheets, read_table  # noqa: E402
+from bornage_flow.core.tables import Table, list_sheets, read_table  # noqa: E402
 
 
 def table(path):
@@ -132,7 +133,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("@CONFIG@", code)
         self.assertIn('"dateField": "Date_Bornage"', code)      # rapport « Jour »
 
-    def test_9_livraison_suivante(self):
+    def test_9a_livraison_suivante(self):
         self.saisir("2001", Statut_Bornage="Positif", Observation_Bornage="RAS")
         date_saisie = self.row("2001")["Date_Bornage"]
         self.assertTrue(date_saisie.endswith(" Positif"))
@@ -149,6 +150,111 @@ class Workflow(unittest.TestCase):
         self.assertIn(self.row("2040")["Bornage_Legible"], (None, NULL))
         total, overall, by_tranche = monthly.progress(self.parcelles)
         self.assertEqual((total, sum(overall.values()), list(by_tranche)), (40, 36, ["28/11/2026", "24/12/2026"]))
+
+    def test_9c_limites_changees(self):
+        """2001 est positive : limites gardées. 2012 est sans résultat : elle suit le DAT."""
+        before = {t: self.row(t).geometry().asWkt() for t in ("2001", "2012")}
+        result = parse_dat(os.path.join(self.m2, "SZ1_mois2.dat"), ["P"])
+        for p in result.parcelles:
+            for b in p.bornes:
+                b.name = "N" + b.name
+            if p.titref in before:
+                b = p.bornes[0]
+                b.x, b.xs = b.x + 3, f"{b.x + 3:.2f}"
+        plan = monthly.make_plan(self.parcelles, result)                          # alerte avant la mise à jour
+        res = monthly.update(self.parcelles, result)
+        for changes in (plan.changes, res.changes):
+            self.assertEqual([(c.titref, c.done, round(c.gap, 2)) for c in changes],
+                             [("2001", True, 3.0), ("2012", False, 3.0)])
+        self.assertEqual(self.row("2001").geometry().asWkt(), before["2001"])
+        self.assertNotEqual(self.row("2012").geometry().asWkt(), before["2012"])
+        self.assertEqual(self.row("2001")["Statut_Bornage"], "Positif")
+        spots = {monthly._spot(x, y): name for name, x, y in layers.read_bornes(monthly._bornes_path(
+            qfield.layer_file(self.parcelles)))}
+        corners = [spots.get(s) for s in monthly._spots(self.row("2001").geometry())]
+        self.assertNotIn(None, corners)                                           # chaque coin garde sa borne
+        self.assertEqual(sum(n.startswith("B") for n in corners), 1)  # seul le coin déplacé
+        monthly.update(self.parcelles, result, keep_limits=False)                 # l'utilisateur accepte les nouvelles
+        self.assertNotEqual(self.row("2001").geometry().asWkt(), before["2001"])
+        self.assertEqual(self.row("2001")["Statut_Bornage"], "Positif")
+        names = [r[0] for r in layers.read_bornes(monthly._bornes_path(qfield.layer_file(self.parcelles)))]
+        self.assertFalse([n for n in names if n.startswith("B")])
+
+    def test_9b_borneurs(self):
+        def update(*rows):
+            return borneurs.update(self.parcelles, Table(["titref", "Borneur", "Date"], list(rows)), 0, 1, 2)
+
+        self.saisir("2002", Statut_Bornage="Négatif", Observation_Bornage="Absent")
+        self.saisir("2003", Statut_Bornage="Retour")
+        for n in (2004, 2005, 2018, 2019):
+            self.saisir(str(n), Statut_Bornage="Positif")
+        names = [f.name() for f in self.parcelles.fields()]
+        before = {f["titref"]: [f[n] for n in names] for f in self.parcelles.getFeatures()}
+        with self.assertRaises(layers.LayerError):                                # mauvais fichier : rien n'est touché
+            update(["9999", "Ahmed", "01/12/2026"])
+        self.assertEqual([f.name() for f in self.parcelles.fields()], names)
+
+        excel = table(os.path.join(self.m1, "borneurs_1.xlsx"))
+        self.assertEqual((borneurs.guess_borneur(excel.fields), borneurs.guess_date(excel.fields)), (1, 2))
+        res = borneurs.update(self.parcelles, excel, 0, 1, 2)
+        self.assertEqual((res.updated, res.same, res.replaced, res.missing, res.backup), (5, 0, 0, [], ""))
+        self.assertEqual(res.shares, [("Ahmed", {"Positif": 1, "Négatif": 1}), ("Said", {"Positif": 3})])
+        self.assertEqual(dict(res.by_statut), {"Positif": 4, "Négatif": 1})
+        self.assertEqual({s: len(keys) for s, keys in res.skipped.items()}, {"Retour": 1, "Sans Résultat": 12})
+        self.assertEqual(self.pv("2003", "2010"), [("", "")] * 2)                 # non concernées : jamais modifiées
+        self.assertEqual(self.pv("2001", "2004", "2018", "2019"), [
+            ("Ahmed", "14/12/2026"), ("Said", "14/12/2026"), ("Said", "16/12/2026"), ("", "")])
+        self.assertEqual({f["titref"]: [f[n] for n in names] for f in self.parcelles.getFeatures()}, before)
+        self.assertEqual(borneurs.update(self.parcelles, excel, 0, 1, 2).updated, 0)      # rejouable
+
+        res = update(["2001", "Omar", ""], ["2002", "", "2026/12/20 00:00:00"], ["2003", "Omar", "32/12/2026"],
+                     ["2018", "Omar", "32/12/2026"],
+                     ["2004", "Omar", "20/12/2026"], ["2004", "Said", "20/12/2026"], ["2005.0", "", ""],
+                     ["2019", "Omar", "21-12-26"], ["9999", "Omar", "21/12/2026"])
+        self.assertEqual((res.updated, res.replaced, res.empty), (3, 2, ["2005"]))
+        self.assertEqual(res.skipped, {"Retour": ["2003"]})
+        self.assertEqual((res.missing, res.conflicts, res.bad_dates), (["9999"], ["2004"], [("2018", "32/12/2026")]))
+        self.assertTrue(os.path.isfile(res.backup))
+        self.assertEqual(self.pv("2001", "2002", "2003", "2004", "2005", "2019"), [
+            ("Omar", "14/12/2026"), ("Ahmed", "20/12/2026"), ("", ""), ("Said", "14/12/2026"),
+            ("Said", "14/12/2026"), ("Omar", "21/12/2026")])
+        with self.assertRaises(layers.LayerError):
+            borneurs.update(self.parcelles, excel, 0, 1, -1)
+        with self.assertRaises(layers.LayerError):
+            borneurs.update(self.parcelles, excel, 0, 1, 1)
+
+    def pv(self, *titrefs):
+        rows = [self.row(t) for t in titrefs]
+        return [tuple("" if r[n] in (None, NULL) else r[n] for n in ("Parcelle_Affectee", "Date_PV")) for r in rows]
+
+
+class Outils(unittest.TestCase):
+    def test_telephones_multiples(self):
+        """Une cellule Excel avec plusieurs numéros, déjà dans la couche, n'est pas ajoutée une seconde fois."""
+        merge = joiner.merge_phones
+        self.assertEqual(merge(["0611111111", "0722222222"], ["611111111 | 0722222222"]), ["0611111111", "0722222222"])
+        self.assertEqual(merge(["0611111111"], ["0722222222 | 0633333333"]), ["0611111111", "0722222222", "0633333333"])
+
+    def test_bornes_renumerotees(self):
+        old = [("B1", "0", "0"), ("B2", "10", "0"), ("B3", "20", "0"), ("B9", "99", "0")]
+        new = [("333", "0.00", "0.00"), ("334", "10.00", "0")]
+        absent = [QgsGeometry.fromWkt("POLYGON((10 0, 20 0, 20 5, 10 0))")]
+        self.assertEqual(monthly._kept_bornes(old, new, absent), [("B3", "20", "0")])
+
+    def test_dates_excel(self):
+        for text in ("05/12/2026", "5/12/26", "05.12.2026", "5-12-2026", "2026-12-05", "2026/12/05",
+                     "2026/12/05 00:00:00", "46361"):
+            self.assertEqual(borneurs.parse_day(text), date(2026, 12, 5), text)
+        for text in ("", "12/25/2026", "05/12/0206", "décembre", "2026", "46361.5"):
+            with self.assertRaises(ValueError, msg=text):
+                borneurs.parse_day(text)
+
+    def test_colonnes_proposees(self):
+        fields = ["titref", "date Naissance", "Statut Bornage", "Date de sortie terrain", "Date Bornage", "Nom borneur"]
+        self.assertEqual((borneurs.guess_borneur(fields), borneurs.guess_date(fields)), (5, 4))
+        fields = ["Numéro de parcelle", "Statut de bornage", "Parcelle affectée à", "Date de bornage (PV)"]
+        self.assertEqual((borneurs.guess_borneur(fields), borneurs.guess_date(fields)), (2, 3))
+        self.assertEqual((borneurs.guess_borneur(["A"]), borneurs.guess_date(["A"])), (-1, -1))
 
 
 class Dat(unittest.TestCase):
@@ -190,13 +296,13 @@ class Aide(unittest.TestCase):
                 return self.canvas
 
         dlg = BornageFlowDialog(Iface())
-        self.assertEqual(dlg.tabs.count(), 8)
+        self.assertEqual(dlg.tabs.count(), 9)
         self.assertEqual(len(dlg.help_button.menu().actions()), 2)
         dlg.close()
 
 
 def load_tests(loader, tests, pattern):
-    return unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Workflow, Dat, Avancement, Aide))
+    return unittest.TestSuite(loader.loadTestsFromTestCase(c) for c in (Workflow, Outils, Dat, Avancement, Aide))
 
 
 if __name__ == "__main__":

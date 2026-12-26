@@ -78,7 +78,9 @@ class ImportStep(StepBase):
         if plan is not None and plan.n_done:            # du travail existe déjà : ne jamais l'écraser en silence
             choice = self._ask_update(plan)
             if choice == "update":
-                self._run_update(plan.layer, result)
+                keep = self._ask_limits([c for c in plan.changes if c.done])
+                if keep is not None:
+                    self._run_update(plan.layer, result, keep)
             if choice != "new":
                 return
         self._create(result, out_dir, stem, target, plan is not None and plan.n_done)
@@ -110,9 +112,9 @@ class ImportStep(StepBase):
                   + (f"<br>Préfixe supprimé : {stripped}" if stripped else "") + notes_html(notes[:MAX_NOTES]))
         self.tabs.setCurrentIndex(1)
 
-    def _run_update(self, lyr, result):
+    def _run_update(self, lyr, result, keep_limits):
         with self._job(self.card1, "Échec de la mise à jour") as job:
-            res = monthly.update(lyr, result)
+            res = monthly.update(lyr, result, keep_limits)
             if QgsProject.instance().mapLayer(lyr.id()) is None:     # rechargée depuis le dossier
                 layers.prepare_project_crs()
                 layers.add_to_project(lyr)
@@ -123,11 +125,15 @@ class ImportStep(StepBase):
             self._zoom_to(lyr)
         if not job.ok:
             return
-        notes = self._dat_notes(result)
+        notes = []
+        for kept, text in ((True, "anciennes limites gardées, à vérifier"), (False, "limites mises à jour")):
+            names = [c.titref for c in res.changes if (keep_limits and c.done) == kept]
+            if names:
+                notes.append(f"{len(names)} parcelle(s), {text} : {', '.join(names[:30])}"
+                             + (f" et {len(names) - 30} autre(s)." if len(names) > 30 else "."))
+        notes += self._dat_notes(result)
         if res.skipped:
             notes.append(f"{len(res.skipped)} parcelle(s) du DAT sans polygone valide : non dessinée(s).")
-        if res.n_moved:
-            notes.append(f"{res.n_moved} parcelle(s) dont les limites ont changé dans ce DAT : limites mises à jour.")
         if res.n_absent:
             notes.append(f"{res.n_absent} parcelle(s) absentes de ce DAT : conservées.")
         show_card(self.card1, "ok",
@@ -136,7 +142,8 @@ class ImportStep(StepBase):
                   + small(f"{os.path.basename(layer_file(lyr))}<br>Dossier : {self._out_dir}<br>"
                           f"Copie de sécurité : {BACKUP_DIR}/{os.path.basename(res.backup)}")
                   + notes_html(notes[:MAX_NOTES]))
-        self.tabs.setCurrentIndex(1)
+        if not res.changes:         # sinon, rester ici : la liste est à lire
+            self.tabs.setCurrentIndex(1)
 
     @staticmethod
     def _add_bornes(bornes):
@@ -163,11 +170,45 @@ class ImportStep(StepBase):
             info += f"• {plan.n_absent} parcelle(s) absentes de ce DAT : conservées\n"
         if not plan.n_common:
             info += "\nAttention : aucun numéro en commun. Est-ce bien la même sous-zone ?\n"
+        if plan.changes:
+            n_done = sum(c.done for c in plan.changes)
+            info += f"\nAttention : {len(plan.changes)} parcelle(s) ont des limites différentes dans ce DAT\n"
+            if n_done:
+                info += f"• {n_done} déjà positive(s) ou négative(s) : vous choisirez les limites ensuite\n"
+            if n_done < len(plan.changes):
+                info += f"• {len(plan.changes) - n_done} autre(s) : nouvelles limites\n"
+            info += "La liste est dans les détails.\n"
+            box.setIcon(enum(QMessageBox, "Icon", "Warning"))
+            box.setDetailedText(self._changes_text(plan.changes))
         box.setInformativeText(info + "\nUne copie de sécurité est faite avant toute modification.")
-        upd, new, cancel = (box.addButton(text, enum(QMessageBox, "ButtonRole", role)) for text, role in (
-            ("Mettre à jour", "AcceptRole"), ("Nouvelle couche", "DestructiveRole"), ("Annuler", "RejectRole")))
-        box.setDefaultButton(upd if plan.n_common else cancel)
-        box.setEscapeButton(cancel)
+        return ("update", "new", "")[self._choose(
+            box, ("Mettre à jour", "Nouvelle couche", "Annuler"), 0 if plan.n_common else 2)]
+
+    def _ask_limits(self, changes):
+        """Parcelles déjà bornées : True = garder les anciennes limites, False = remplacer, None = annulé."""
+        if not changes:
+            return True
+        box = QMessageBox(self)
+        box.setWindowTitle("BornageFlow — limites différentes")
+        box.setIcon(enum(QMessageBox, "Icon", "Warning"))
+        box.setText(f"{len(changes)} parcelle(s) déjà positive(s) ou négative(s) ont des limites différentes "
+                    "dans le nouveau DAT. Remplacer les anciennes limites ?")
+        box.setInformativeText("Le statut, l'observation et les dates sont gardés dans les deux cas.")
+        box.setDetailedText(self._changes_text(changes))
+        return (True, False, None)[self._choose(
+            box, ("Non, garder les anciennes", "Oui, remplacer", "Annuler"), 0)]
+
+    @staticmethod
+    def _changes_text(changes):
+        return "Parcelle ; statut ; plus grand écart\n" + "\n".join(
+            f"{c.titref} ; {c.statut} ; {c.gap:.2f} m" for c in changes)
+
+    @staticmethod
+    def _choose(box, texts, default):
+        """Numéro du bouton choisi ; le dernier annule (touche Échap)."""
+        buttons = [box.addButton(text, enum(QMessageBox, "ButtonRole", role))
+                   for text, role in zip(texts, ("AcceptRole", "DestructiveRole", "RejectRole"))]
+        box.setDefaultButton(buttons[default])
+        box.setEscapeButton(buttons[-1])
         (getattr(box, "exec", None) or box.exec_)()
-        clicked = box.clickedButton()
-        return "update" if clicked == upd else "new" if clicked == new else ""
+        return next((i for i, b in enumerate(buttons) if b == box.clickedButton()), len(buttons) - 1)

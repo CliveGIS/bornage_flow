@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.28.2
+- Étape 9 : le message donne le nombre de parcelles positives et négatives de chaque borneur.
+
+## 1.28.1
+- Étape 9 : seules les parcelles positives et négatives sont mises à jour. Le message donne le nombre par statut, et la liste des parcelles non concernées (Retour Terrain, Sans Résultat), qui ne sont pas modifiées.
+
+## 1.28.0
+- Étape 9 remplacée : un Excel (titref, borneur, date de bornage) met à jour les parcelles existantes, dans les champs Parcelle_Affectee et Date_PV. Numéros absents, dates illisibles et doublons contradictoires sont signalés ; copie de sécurité avant tout remplacement. Le planning automatique (période, jours fériés, partage entre borneurs, Excel) est retiré.
+
+## 1.27.1
+- État juridique : une parcelle avec plusieurs téléphones dans la même cellule ne reçoit plus les mêmes numéros en double à chaque mise à jour.
+
+## 1.27.0
+- Nouveau mois : quand le DAT change les limites d'une parcelle déjà positive ou négative, le plugin demande s'il faut garder les anciennes limites ou les remplacer.
+
+## 1.26.0
+- Nouveau mois : les parcelles déjà positives ou négatives gardent leurs limites et leurs bornes, même si le nouveau DAT les change. Une alerte avant la mise à jour donne la liste des parcelles dont les limites changent, avec l'écart en mètres.
+
+## 1.25.3
+- Nouveau mois : quand le DAT change les numéros de bornes, les anciens numéros ne restent plus sur la carte si des parcelles sont absentes du DAT.
+
+## 1.25.2
+- Excel de planning : colonnes « Date de sortie terrain » et « Observation » retirées de la feuille Planning.
+
+## 1.25.1
+- Étape 9 : quand il y a assez de jours ouvrés, une seule parcelle par jour, borneurs à tour de rôle. Case « Recalculer le planning à venir » plus claire.
+
+## 1.25.0
+- Étape 9 : planning de signature des PV. Chaque parcelle positive ou négative reçoit un borneur et une date de bornage (champ Date_PV) sur les jours ouvrés à venir ; un jour = un seul statut, tous les borneurs chaque jour. Date_Bornage s'affiche « Date de sortie terrain ».
+
+## 1.24.0
+- Étape 9 : choix de la période (Du / Au) à la place de la livraison, calcul des jours ouvrés, fêtes nationales détectées, ajout ou retrait d'un jour férié. Un Excel par période. Un seul champ ajouté : Parcelle_Affectee (« Parcelle affectée à »). Champ Date_Affectation retiré.
+
+## 1.23.0
+- Étape 9 simplifiée : seules les parcelles avec un résultat sont affectées, et chaque jour de terrain est partagé entre tous les borneurs. Feuille « Synthèse » dans l'Excel (période, jours fériés, statuts, borneurs). Programme des parcelles restantes retiré.
+
+## 1.22.0
+- Nouvelle étape 9 « Affectation » : partage des dossiers entre borneurs par numéros consécutifs, Excel de validation avec les dates du terrain, programme des parcelles restantes sur les jours ouvrés à venir.
+
 ## 1.21.0
 - Étape 8 : ZIP allégé. Il contient seulement le projet, ses couches et les boutons de terrain, avec une compression maximale ; les fichiers d'origine (DAT, Excel, DXF, SHP) restent sur l'ordinateur. QField : bouton « Jour » pour le rapport du jour, à copier dans un message. Barre d'avancement : QGIS reste fluide pendant les traitements longs. Code réorganisé : un fichier par étape.
 

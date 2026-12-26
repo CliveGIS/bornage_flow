@@ -6,13 +6,15 @@ from collections import defaultdict
 from qgis.core import QgsField
 
 from .compat import NULL, STRING
-from .constants import F_DATE, F_DXF, F_LEGIBLE, F_OBS, F_STATUT, F_TITREF, F_TRANCHE
+from .constants import (
+    F_AFFECTEE, F_DATE, F_DXF, F_LEGIBLE, F_OBS, F_PV, F_STATUT, F_TITREF, F_TRANCHE,
+)
 from .layers import is_phone_field
 from .progress import chunks, track
 from .tables import norm_id, unique_values
 
 SEP = " | "
-RESERVED = {F_TITREF, F_STATUT, F_OBS, F_LEGIBLE, F_DXF, F_TRANCHE, F_DATE}
+RESERVED = {F_TITREF, F_STATUT, F_OBS, F_LEGIBLE, F_DXF, F_TRANCHE, F_DATE, F_AFFECTEE, F_PV}
 
 
 class JoinError(Exception):
@@ -102,10 +104,14 @@ def _phone_key(text):
 
 
 def merge_phones(old, new):
-    """Numéros du terrain d'abord, puis ceux de l'Excel qui n'y sont pas déjà."""
+    """Numéros du terrain d'abord, puis ceux de l'Excel qui n'y sont pas déjà.
+
+    Une valeur peut contenir plusieurs numéros (« 06… | 07… ») : ils sont comparés un par un."""
     out = {}
-    for text in list(old) + list(new):
-        out.setdefault(_phone_key(text), text)
+    for value in list(old) + list(new):
+        for text in str(value).split("|"):
+            if text.strip():
+                out.setdefault(_phone_key(text), text.strip())
     return list(out.values())
 
 

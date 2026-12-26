@@ -2,8 +2,10 @@
 """Livraisons successives : un nouveau DAT complète la couche Parcelles sans perdre les résultats saisis.
 
 Règles :
-  * clé = titref ; une parcelle déjà présente garde tous ses attributs, seule sa géométrie suit le DAT ;
-  * une parcelle absente du nouveau DAT est conservée ;
+  * clé = titref ; une parcelle déjà présente garde tous ses attributs, sa géométrie suit le DAT ;
+  * si elle est déjà positive ou négative, l'utilisateur choisit : garder ses limites et ses bornes, ou non ;
+  * une parcelle absente du nouveau DAT est conservée, avec ses bornes ;
+  * les bornes suivent le nouveau DAT : un numéro changé remplace l'ancien ;
   * une copie de sécurité du GeoPackage est faite avant toute modification (dossier SAUVEGARDES, hors du ZIP QField).
 """
 import os
@@ -13,13 +15,13 @@ from datetime import datetime
 
 from qgis.core import QgsFeature, QgsVectorLayer
 
-from .compat import NULL
 from .constants import (
-    BACKUP_DIR, DEFAULT_STATUT, F_LEGIBLE, F_OBS, F_STATUT, F_TITREF, F_TRANCHE, STATUTS,
+    BACKUP_DIR, DEFAULT_STATUT, F_LEGIBLE, F_OBS, F_STATUT, F_TITREF, F_TRANCHE, S_NEGATIF, S_POSITIF,
+    STATUTS,
 )
 from .joiner import _check
 from .layers import (
-    LayerError, borne_rows, enable_feature_count, load_bornes, persist_style, polygon, read_bornes, setup_form,
+    LayerError, borne_rows, enable_feature_count, getter, load_bornes, persist_style, polygon, read_bornes, setup_form,
     write_bornes,
 )
 from .qfield import _copy, layer_file
@@ -28,14 +30,60 @@ from .tables import norm_id
 from .tracking import ensure_date_field
 
 
+LOCKED = (S_POSITIF, S_NEGATIF)         # résultat acquis : les limites ne changent pas sans accord
+
+
+class Change(object):
+    """Parcelle déjà présente dont le nouveau DAT change les limites."""
+
+    def __init__(self, titref, statut, old, new):
+        self.titref = titref
+        self.statut = statut or DEFAULT_STATUT
+        self.done = self.statut in LOCKED
+        self.gap = old.hausdorffDistance(new)       # plus grand écart entre les deux limites, en mètres
+
+
+class Match(object):
+    """Comparaison du DAT avec la couche, par titref."""
+
+    def __init__(self, layer, result, keep_limits=True):
+        statut = getter(layer, F_STATUT)
+        existing = defaultdict(list)
+        for f in layer.getFeatures():
+            existing[norm_id(f[F_TITREF])].append((f.id(), f.geometry(), statut(f)))
+        self.n_common, self.new, self.skipped = 0, [], []
+        self.moved, self.frozen, self.changes = {}, {}, []
+        for p in track(result.parcelles, "Comparaison des parcelles", len(result.parcelles)):
+            geom = polygon(p)
+            if geom is None:
+                self.skipped.append(p.titref)
+            same = existing.get(norm_id(p.titref))
+            if not same:
+                self.new.append((p, geom))
+                continue
+            fid, old, state = same.pop(0)
+            self.n_common += 1
+            if geom is None or old.isGeosEqual(geom):
+                continue
+            keep = keep_limits and state in LOCKED
+            if not keep:
+                self.moved[fid] = geom
+            if _spots(old) != _spots(geom):
+                self.changes.append(Change(p.titref, state, old, geom))
+                if keep:
+                    self.frozen[id(p)] = old
+        self.absent = [geom for rows in existing.values() for _fid, geom, _statut in rows]
+
+
 class Plan(object):
     """Ce que donnerait la mise à jour, pour que l'utilisateur choisisse en connaissance de cause."""
 
-    def __init__(self, layer, n_common, n_new, n_absent, n_done):
+    def __init__(self, layer, match, n_done):
         self.layer = layer
-        self.n_common = n_common
-        self.n_new = n_new
-        self.n_absent = n_absent
+        self.n_common = match.n_common
+        self.n_new = len(match.new)
+        self.n_absent = len(match.absent)
+        self.changes = match.changes
         self.n_done = n_done            # parcelles avec un résultat, une observation ou déjà légibles
 
 
@@ -43,7 +91,7 @@ class UpdateResult(object):
     def __init__(self):
         self.n_kept = 0
         self.n_added = 0
-        self.n_moved = 0                # géométries modifiées par le nouveau DAT
+        self.changes = []               # [Change] : limites différentes dans le nouveau DAT
         self.n_absent = 0
         self.skipped = []
         self.backup = ""
@@ -51,17 +99,8 @@ class UpdateResult(object):
         self.n_bornes = 0
 
 
-def _text(value):
-    return "" if value is None or value == NULL else str(value).strip()
-
-
-def _getter(layer, name):
-    idx = layer.fields().indexOf(name)
-    return (lambda f: _text(f[idx])) if idx >= 0 else (lambda f: "")
-
-
 def count_done(layer):
-    statut, obs, legible = (_getter(layer, n) for n in (F_STATUT, F_OBS, F_LEGIBLE))
+    statut, obs, legible = (getter(layer, n) for n in (F_STATUT, F_OBS, F_LEGIBLE))
     return sum(1 for f in layer.getFeatures()
                if statut(f) not in ("", DEFAULT_STATUT) or obs(f) or legible(f))
 
@@ -78,10 +117,7 @@ def previous_layer(work_layer, target_gpkg):
 
 
 def make_plan(layer, result):
-    old = Counter(norm_id(f[F_TITREF]) for f in layer.getFeatures())
-    new = Counter(norm_id(p.titref) for p in result.parcelles)
-    common = sum((old & new).values())
-    return Plan(layer, common, sum(new.values()) - common, sum(old.values()) - common, count_done(layer))
+    return Plan(layer, Match(layer, result), count_done(layer))
 
 
 def duplicates(result):
@@ -106,7 +142,23 @@ def _bornes_path(gpkg):
     return (stem[:-len("_parcelles")] if stem.endswith("_parcelles") else stem) + "_bornes.csv"
 
 
-def update(layer, result):
+def _spot(x, y):
+    """Position au centimètre."""
+    return round(float(x), 2), round(float(y), 2)
+
+
+def _spots(geom):
+    return {_spot(v.x(), v.y()) for v in geom.vertices()}
+
+
+def _kept_bornes(old, new, geoms):
+    """Anciennes bornes des parcelles gardées telles quelles, sauf si le nouveau DAT a déjà une borne à cet endroit."""
+    wanted = {s for g in geoms for s in _spots(g)} - {_spot(x, y) for _name, x, y in new}
+    return [r for r in old if _spot(r[1], r[2]) in wanted]
+
+
+def update(layer, result, keep_limits=True):
+    """keep_limits : garder les limites des parcelles positives ou négatives que le DAT change."""
     _check(layer)
     path = layer_file(layer)
     if not path:
@@ -115,36 +167,26 @@ def update(layer, result):
     res.backup = backup(path)
     ensure_date_field(layer)
 
-    existing = defaultdict(list)
-    for f in layer.getFeatures():
-        existing[norm_id(f[F_TITREF])].append((f.id(), f.geometry()))
-    moved, added = {}, []
-    for p in track(result.parcelles, "Comparaison des parcelles", len(result.parcelles)):
-        geom = polygon(p)
-        if geom is None:
-            res.skipped.append(p.titref)
-        same = existing.get(norm_id(p.titref))
-        if same:
-            fid, old = same.pop(0)
-            res.n_kept += 1
-            if geom is not None and not old.isGeosEqual(geom):
-                moved[fid] = geom
-        elif geom is not None:
+    match = Match(layer, result, keep_limits)
+    res.n_kept, res.n_absent, res.changes, res.skipped = (
+        match.n_common, len(match.absent), match.changes, match.skipped)
+    added = []
+    for p, geom in match.new:
+        if geom is not None:
             f = QgsFeature(layer.fields())
             f.setGeometry(geom)
             f[F_TITREF] = p.titref
             f[F_STATUT] = DEFAULT_STATUT
             added.append(f)
-    res.n_absent = sum(len(v) for v in existing.values())
 
     pr = layer.dataProvider()
-    for part in chunks(moved.items(), "Mise à jour des limites"):
+    for part in chunks(match.moved.items(), "Mise à jour des limites"):
         if not pr.changeGeometryValues(dict(part)):
             raise LayerError("Mise à jour des géométries impossible (couche en lecture seule ?).")
     for part in chunks(added, "Ajout des nouvelles parcelles"):
         if not pr.addFeatures(part)[0]:
             raise LayerError("Ajout des nouvelles parcelles impossible (couche en lecture seule ?).")
-    res.n_moved, res.n_added = len(moved), len(added)
+    res.n_added = len(added)
     setup_form(layer)
     persist_style(layer)
     layer.updateExtents()
@@ -152,10 +194,11 @@ def update(layer, result):
     enable_feature_count(layer)
 
     csv_path = _bornes_path(path)
-    rows = borne_rows(result)
-    if res.n_absent and os.path.isfile(csv_path):       # parcelles conservées : garder aussi leurs bornes
-        known = set(rows)
-        rows += [r for r in read_bornes(csv_path) if r not in known]
+    frozen = {key: _spots(geom) for key, geom in match.frozen.items()}
+    rows = borne_rows(result, lambda p, b: id(p) not in frozen or _spot(b.xs, b.ys) in frozen[id(p)])
+    kept = match.absent + list(match.frozen.values())
+    if kept and os.path.isfile(csv_path):               # parcelles gardées telles quelles : leurs bornes aussi
+        rows += _kept_bornes(read_bornes(csv_path), rows, kept)
     write_bornes(csv_path, rows)
     res.bornes, res.n_bornes = load_bornes(csv_path), len(rows)
     return res
@@ -171,7 +214,7 @@ def tranche_key(name):
 
 def progress(layer):
     """(total, avancement global, avancement par tranche). Avancement = {statut: nombre} des parcelles légibles."""
-    statut, legible, tranche = (_getter(layer, n) for n in (F_STATUT, F_LEGIBLE, F_TRANCHE))
+    statut, legible, tranche = (getter(layer, n) for n in (F_STATUT, F_LEGIBLE, F_TRANCHE))
     total, overall, by_tranche = 0, Counter(), defaultdict(Counter)
     for f in layer.getFeatures():
         total += 1

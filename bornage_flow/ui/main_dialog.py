@@ -25,7 +25,7 @@ class BornageFlowDialog(*ALL, QDialog):
         self._dxf_id = None
         self._out_dir = ""          # dossier de travail (celui du DAT / du DXF)
         self.setWindowTitle("BornageFlow")
-        self.resize(810, 580)
+        self.resize(930, 580)
         self.setMinimumSize(640, 420)
         self.setStyleSheet(QSS)
 
@@ -46,7 +46,8 @@ class BornageFlowDialog(*ALL, QDialog):
     def _header(self):
         head = QHBoxLayout()
         for text, name in (("BornageFlow", "title"),
-                           ("DAT → Parcelles & Bornes → jointures → DXF → détails → existant → QField", "hint")):
+                           ("DAT → Parcelles & Bornes → jointures → DXF → détails → existant → QField → borneurs",
+                            "hint")):
             lab = QLabel(text)
             lab.setObjectName(name)
             head.addWidget(lab)

@@ -4,8 +4,8 @@ import time
 
 from qgis.PyQt.QtCore import QEvent, QEventLoop, QObject, Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidgetItem,
-    QMessageBox, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from ..core.compat import enum
@@ -224,11 +224,13 @@ class BusyBar(QWidget):
 
 # ------------------------------------------------------------------ choix d'un tableur
 class TablePicker(QWidget):
-    """Fichier tableur + feuille + colonne d'identifiant."""
+    """Fichier tableur + feuille + colonne d'identifiant.
+
+    columns : autres colonnes à choisir, (libellé, fonction(noms de colonnes) -> position proposée ou -1)."""
     loaded = pyqtSignal()
     ID_NAMES = ("titref", "titre", "titre_foncier", "id", "num", "numero", "n°")
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, columns=()):
         super().__init__(parent)
         self._table = None
         self._path = ""
@@ -240,7 +242,10 @@ class TablePicker(QWidget):
         g = v.itemAt(0).layout()
         self.sheet = QComboBox()
         self.idcol = QComboBox()
-        for r, (text, combo) in enumerate((("Feuille", self.sheet), ("Colonne titref", self.idcol)), 1):
+        self._columns = [(QComboBox(), guess) for _text, guess in columns]
+        rows = [("Feuille", self.sheet), ("Colonne titref", self.idcol)]
+        rows += [(text, combo) for (text, _guess), (combo, _g) in zip(columns, self._columns)]
+        for r, (text, combo) in enumerate(rows, 1):
             g.addWidget(QLabel(text), r, 0)
             g.addWidget(combo, r, 1, 1, 2)
         self.sheet.currentIndexChanged.connect(self._load_sheet)
@@ -279,6 +284,10 @@ class TablePicker(QWidget):
         self.idcol.setCurrentIndex(
             next((i for i, f in enumerate(self._table.fields) if f.strip().lower() in self.ID_NAMES), 0))
         self.idcol.blockSignals(False)
+        for combo, guess in self._columns:
+            combo.clear()
+            combo.addItems(self._table.fields)
+            combo.setCurrentIndex(guess(self._table.fields))        # -1 : à choisir
         self.loaded.emit()
 
     def table(self):
@@ -286,3 +295,6 @@ class TablePicker(QWidget):
 
     def id_index(self):
         return self.idcol.currentIndex()
+
+    def column_indexes(self):
+        return [combo.currentIndex() for combo, _guess in self._columns]

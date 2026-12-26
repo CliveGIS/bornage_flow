@@ -53,7 +53,7 @@ th{font-weight:600;color:var(--soft)}
 <a href="#dat">Structure du DAT</a>
 <a href="#excel">Structure des Excel</a>
 <a href="#dossier">Un dossier par sous-zone</a>
-<b>Les 8 étapes</b>
+<b>Les 9 étapes</b>
 <a href="#e1">1. Import DAT</a>
 <a href="#e2">2. Bornage légible</a>
 <a href="#e3">3. État juridique</a>
@@ -62,6 +62,7 @@ th{font-weight:600;color:var(--soft)}
 <a href="#e6">6. Détails</a>
 <a href="#e7">7. Existant et fonds</a>
 <a href="#e8">8. QField</a>
+<a href="#e9">9. Borneurs</a>
 <b>Terrain et suivi</b>
 <a href="#terrain">Sur le téléphone</a>
 <a href="#retour">Récupérer les saisies</a>
@@ -102,6 +103,7 @@ th{font-weight:600;color:var(--soft)}
 <tr><td><b>Excel « état juridique »</b></td><td>3</td><td>Non</td><td>Nom, prénom, nom de la parcelle, téléphone…</td></tr>
 <tr><td><b>DXF</b></td><td>5</td><td>Non</td><td>Plan parcellaire : puits, sentiers, clôtures…</td></tr>
 <tr><td><b>SHP de l'existant</b></td><td>7</td><td>Non</td><td>Titres et bornes des riverains</td></tr>
+<tr><td><b>Excel des borneurs</b></td><td>9</td><td>Non</td><td>Numéro de parcelle, borneur et date de bornage</td></tr>
 </table></div>
 <p>Il faut aussi <b>QGIS 3.10 ou plus récent</b> (QGIS 4 compris), et <b>QField</b> sur les téléphones pour la saisie terrain.</p>
 
@@ -212,6 +214,30 @@ B10 500197.94 349587.61</pre>
 <p><b>Le ZIP est léger.</b> Il contient seulement le projet, les couches de la légende et les boutons de terrain. Vos DAT, Excel, DXF et SHP d'origine restent sur l'ordinateur : leur contenu utile est déjà dans les couches. Pour alléger encore, retirez du projet les couches dont vous n'avez pas besoin sur le terrain, puis relancez l'étape.</p>
 <p>Enregistrez vos modifications en cours avant de cliquer.</p>
 
+<h2 id="e9">9. Borneurs</h2>
+<img src="img/etape_9.png" alt="Étape 9 : borneur et date de bornage mis à jour depuis un Excel">
+<p>Écrit le <b>borneur</b> et la <b>date de bornage</b> dans les parcelles <b>positives et négatives</b> déjà présentes, à partir d'un Excel de trois colonnes :</p>
+<div class="tab"><table>
+<tr><th>titref</th><th>Borneur</th><th>Date de bornage</th></tr>
+<tr><td>2001</td><td>Ahmed</td><td>14/12/2026</td></tr>
+<tr><td>2004</td><td>Said</td><td>14/12/2026</td></tr>
+</table></div>
+<ol>
+<li>Choisissez l'Excel. Les trois colonnes sont proposées toutes seules : vérifiez-les.</li>
+<li>Cliquez sur <b>Mettre à jour les parcelles</b>.</li>
+</ol>
+<h3>Règles</h3>
+<ul>
+<li>Seules les parcelles <b>positives et négatives</b> de même titref changent. Un retour ou une parcelle sans résultat n'est pas concerné : le message donne leur nombre et leurs numéros.</li>
+<li>Le message donne aussi, pour <b>chaque borneur</b>, le nombre de parcelles positives et négatives.</li>
+<li>Aucune parcelle n'est ajoutée ni supprimée.</li>
+<li><b>L'Excel fait foi</b> : il remplace l'ancien borneur et l'ancienne date. Une copie de sécurité est alors faite dans <code>SAUVEGARDES</code>. Une case vide n'efface rien.</li>
+<li>Dates acceptées : une vraie date Excel, ou un texte <code>jj/mm/aaaa</code>.</li>
+<li>Une <b>date illisible</b>, ou un numéro présent deux fois avec des valeurs différentes, ne modifie pas la parcelle. Son numéro est affiché.</li>
+<li>Le statut, l'observation et la <b>date de sortie terrain</b> ne changent jamais ici.</li>
+</ul>
+<p>Pour essayer avec l'exemple : donnez d'abord un statut Positif ou Négatif à quelques parcelles, puis choisissez <code>mois_1/borneurs_1.xlsx</code>.</p>
+
 <h2 id="terrain">Sur le téléphone</h2>
 <h3>Ouvrir le projet</h3>
 <ol>
@@ -226,7 +252,7 @@ B10 500197.94 349587.61</pre>
 <h3>Saisir le résultat</h3>
 <img src="img/formulaire.png" alt="Formulaire d'une parcelle, avec le statut en premier" style="max-width:560px">
 <p>Le plus utile est en haut : statut, observation, téléphone, puis le bouton <b>Voir dans Apple Maps</b>, qui ouvre la position exacte avec un marqueur.</p>
-<p><b>Date Bornage</b> se remplit toute seule à chaque changement de statut et garde l'historique, le plus récent en premier. Une erreur corrigée dans les 5 minutes ne laisse pas de trace. L'heure est celle du téléphone.</p>
+<p><b>Date de sortie terrain</b> se remplit toute seule à chaque changement de statut et garde l'historique, le plus récent en premier. Une erreur corrigée dans les 5 minutes ne laisse pas de trace. L'heure est celle du téléphone.</p>
 
 <h3>Faire le rapport du jour</h3>
 <p>En fin de journée, touchez <b>Jour</b>. Vous voyez le nombre d'affaires traitées, les totaux par statut, l'heure de la première et de la dernière saisie, et ce qui reste à faire. Les flèches montrent les jours précédents.</p>
@@ -260,10 +286,15 @@ B10 500197.94 349587.61</pre>
 </ol>
 <div class="tab"><table>
 <tr><th>Bouton</th><th>Effet</th></tr>
-<tr><td><b>Mettre à jour</b></td><td>Garde tous les résultats, ajoute les nouvelles parcelles, corrige les limites modifiées. Une parcelle absente du nouveau DAT est conservée.</td></tr>
+<tr><td><b>Mettre à jour</b></td><td>Garde tous les résultats, ajoute les nouvelles parcelles, corrige les limites modifiées et les numéros de bornes. Une parcelle absente du nouveau DAT est conservée. Pour une parcelle <b>déjà positive ou négative</b>, le plugin demande avant de changer les limites.</td></tr>
 <tr><td><b>Nouvelle couche</b></td><td>Repart de zéro avec ce DAT. À réserver à une autre sous-zone ou à une erreur.</td></tr>
 <tr><td><b>Annuler</b></td><td>Ne change rien.</td></tr>
 </table></div>
+<p><b>Limites différentes ?</b> Une alerte s'affiche avant la mise à jour si le nouveau DAT change les limites de parcelles déjà présentes. Le bouton des détails donne chaque numéro, son statut et le plus grand écart en mètres.</p>
+<p>Si certaines sont déjà positives ou négatives, une question suit : <b>Non, garder les anciennes</b> ou <b>Oui, remplacer</b>. Le choix vaut pour toutes ces parcelles. Les autres prennent les nouvelles limites. Le statut, l'observation et les dates sont toujours gardés.</p>
+<img src="img/question_limites.png" alt="Question : garder les anciennes limites ou les remplacer" style="max-width:600px">
+<p>Si seuls les <b>numéros de bornes</b> changent, ils sont mis à jour sans alerte.</p>
+<img src="img/alerte.png" alt="Alerte avant la mise à jour, avec la liste des parcelles dont les limites changent" style="max-width:600px">
 <p>Une copie de sécurité datée est faite avant la mise à jour, dans <code>SAUVEGARDES</code>. Si le plugin annonce « aucun numéro en commun », c'est sans doute le DAT d'une autre sous-zone : annulez.</p>
 
 <h2 id="couleurs">Couleurs</h2>
@@ -283,10 +314,12 @@ B10 500197.94 349587.61</pre>
 <tr><td><code>titref</code></td><td>Étape 1</td><td>Numéro de la parcelle. À ne pas modifier.</td></tr>
 <tr><td><code>Statut_Bornage</code></td><td>Vous</td><td>Positif, Négatif, Retour ou Sans Résultat</td></tr>
 <tr><td><code>Observation_Bornage</code></td><td>Vous</td><td>Texte libre</td></tr>
-<tr><td><code>Date_Bornage</code></td><td>Automatique</td><td>Date, heure et historique des statuts. « date inconnue » : résultat saisi avant l'existence de ce champ.</td></tr>
+<tr><td><code>Date_Bornage</code></td><td>Automatique</td><td>Affiché « Date de sortie terrain ». Date, heure et historique des statuts. « date inconnue » : résultat saisi avant l'existence de ce champ.</td></tr>
 <tr><td><code>Bornage_Legible</code></td><td>Étape 2</td><td><code>OUI</code> ou vide</td></tr>
 <tr><td><code>Tranche</code></td><td>Étape 2</td><td>Date de la première livraison</td></tr>
 <tr><td><code>Consistance_DXF</code></td><td>Étape 5</td><td>Entités du DXF qui touchent la parcelle</td></tr>
+<tr><td><code>Parcelle_Affectee</code></td><td>Étape 9</td><td>Affiché « Parcelle affectée à ». Nom du borneur</td></tr>
+<tr><td><code>Date_PV</code></td><td>Étape 9, puis vous</td><td>Affiché « Date de bornage (PV) ». Date de l'Excel (jj/mm/aaaa), modifiable dans la fiche</td></tr>
 <tr><td><code>Telephone</code></td><td>Étape 8 et vous</td><td>Créé seulement si l'Excel n'a pas de colonne téléphone</td></tr>
 <tr><td>Vos colonnes</td><td>Étape 3</td><td>Nom, prénom, nom de la parcelle…</td></tr>
 </table></div>
@@ -300,6 +333,7 @@ B10 500197.94 349587.61</pre>
 <tr><td>Téléphone</td><td>Les deux : celui du terrain d'abord, puis celui de l'Excel s'il est différent</td></tr>
 <tr><td>Tranche</td><td>La première livraison</td></tr>
 <tr><td>Consistance DXF</td><td>La dernière détection</td></tr>
+<tr><td>Borneur et date de bornage</td><td>Le dernier Excel de l'étape 9, sauf si la case est vide</td></tr>
 </table></div>
 
 <h2 id="sorties">Fichiers créés</h2>
@@ -324,6 +358,7 @@ B10 500197.94 349587.61</pre>
 <tr><td>« polygone impossible »</td><td>Cette parcelle a moins de 3 bornes dans le DAT.</td></tr>
 <tr><td>0 parcelle fusionnée</td><td>Mauvaise colonne titref, ou préfixe resté dans l'Excel (<code>P774</code> au lieu de <code>774</code>).</td></tr>
 <tr><td>« Absents de Parcelles »</td><td>Ces numéros de l'Excel ne sont pas dans le DAT. Vérifiez-les.</td></tr>
+<tr><td>« date(s) illisible(s) » (étape 9)</td><td>Écrivez la date en <code>jj/mm/aaaa</code> dans l'Excel, puis relancez.</td></tr>
 <tr><td>« Titref en double »</td><td>Un numéro est présent deux fois dans le DAT. Corrigez le DAT.</td></tr>
 <tr><td>« mode édition »</td><td>Enregistrez, puis fermez l'édition (crayon) avant de relancer.</td></tr>
 <tr><td>« Impossible de remplacer… »</td><td>Le fichier est ouvert ailleurs. Fermez l'autre projet ou retirez la couche.</td></tr>

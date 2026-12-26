@@ -7,6 +7,7 @@ Usage : python3 scripts/generer_exemple.py
 import math
 import os
 import random
+from datetime import date
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
@@ -55,9 +56,18 @@ def write_xlsx(path, headers, rows):
         cell.font = Font(bold=True)
     for r in rows:
         ws.append(r)
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            if isinstance(cell.value, date):
+                cell.number_format = "dd/mm/yyyy"
     for letter in "ABCDE"[:len(headers)]:
         ws.column_dimensions[letter].width = 18
     wb.save(path)
+
+
+def borneurs():
+    """Étape 9 : deux borneurs, trois parcelles chacun par jour."""
+    return [[FIRST + i, ("Ahmed", "Said")[i // 3 % 2], date(2026, 12, 14 + i // 6)] for i in range(18)]
 
 
 def owners(rnd, count):
@@ -159,6 +169,7 @@ def main():
     write_xlsx(os.path.join(m2, "legible_2.xlsx"), ["titref"], [[FIRST + i] for i in range(18, 36)])
     write_xlsx(os.path.join(m1, "etat_juridique_1.xlsx"), HEADERS, [r for r in rows if r[0] < FIRST + 18])
     write_xlsx(os.path.join(m2, "etat_juridique_2.xlsx"), HEADERS, [r for r in rows if r[0] < FIRST + 36])
+    write_xlsx(os.path.join(m1, "borneurs_1.xlsx"), ["titref", "Borneur", "Date de bornage"], borneurs())
     dxf(os.path.join(m1, "plan.dxf"), pts, rnd)
     riverains(os.path.join(OUT, "existant"), pts)
 

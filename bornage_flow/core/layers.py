@@ -17,13 +17,23 @@ from .progress import chunks, feedback, phase, track
 from .apple_maps import button_element
 from .compat import NULL, STRING, enum, tab_layout
 from .constants import (
-    BASEMAPS_GROUP, CRS, DEFAULT_STATUT, EXISTANT_GROUP, F_DATE, F_DXF, F_OBS, F_STATUT, F_TEL, F_TITREF,
-    GROUP, STATUTS,
+    BASEMAPS_GROUP, CRS, DEFAULT_STATUT, EXISTANT_GROUP, F_AFFECTEE, F_DATE, F_DXF, F_LEGIBLE,
+    F_OBS, F_PV, F_STATUT, F_TEL, F_TITREF, GROUP, STATUTS,
 )
 
 
 class LayerError(Exception):
     pass
+
+
+def getter(layer, name):
+    """Fonction entité -> texte du champ ('' si le champ manque ou est vide)."""
+    idx = layer.fields().indexOf(name)
+
+    def read(feature):
+        value = feature[idx] if idx >= 0 else None
+        return "" if value is None or value == NULL else str(value).strip()
+    return read
 
 
 class ExportResult(object):
@@ -98,9 +108,9 @@ def write_gpkg(layer, path, layer_name, transform=None):
         raise LayerError(f"Écriture GeoPackage échouée : {res[1] if len(res) > 1 else res[0]}")
 
 
-def borne_rows(result):
+def borne_rows(result, keep=lambda parcelle, borne: True):
     """Lignes (nom, x, y) sans doublon, dans l'ordre du DAT."""
-    return list(dict.fromkeys((b.name, b.xs, b.ys) for p in result.parcelles for b in p.bornes))
+    return list(dict.fromkeys((b.name, b.xs, b.ys) for p in result.parcelles for b in p.bornes if keep(p, b)))
 
 
 def write_bornes(csv_path, rows):
@@ -284,34 +294,36 @@ def order_form(layer):
     layer.setAttributeTableConfig(table)
 
 
+ALIASES = {F_STATUT: "Statut Bornage", F_OBS: "Observation Bornage", F_LEGIBLE: "Bornage Légible",
+           F_DXF: "Consistance DXF", F_TEL: "Téléphone", F_DATE: "Date de sortie terrain",
+           F_AFFECTEE: "Parcelle affectée à", F_PV: "Date de bornage (PV)"}
+READ_ONLY = (F_DATE, F_AFFECTEE)       # remplis par le plugin
+
+
 def setup_form(layer):
-    """Liste de valeurs, valeur par défaut et alias (idempotent)."""
-    idx = layer.fields().indexOf(F_STATUT)
+    """Liste de valeurs, valeurs par défaut, alias et champs en lecture seule (idempotent)."""
+    fields = layer.fields()
+    for name, alias in ALIASES.items():
+        if fields.indexOf(name) >= 0:
+            layer.setFieldAlias(fields.indexOf(name), alias)
+    idx = fields.indexOf(F_STATUT)
     if idx >= 0:
         choices = [{label: value} for label, value in STATUTS]
         layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("ValueMap", {"map": choices}))
         layer.setDefaultValueDefinition(idx, QgsDefaultValue(f"'{DEFAULT_STATUT}'"))
-        layer.setFieldAlias(idx, "Statut Bornage")
-    i2 = layer.fields().indexOf(F_OBS)
-    if i2 >= 0:
-        layer.setFieldAlias(i2, "Observation Bornage")
-    i3 = layer.fields().indexOf("Bornage_Legible")
-    if i3 >= 0:
-        layer.setFieldAlias(i3, "Bornage Légible")
-    i4 = layer.fields().indexOf(F_DXF)
-    if i4 >= 0:
-        layer.setFieldAlias(i4, "Consistance DXF")
-    i5 = layer.fields().indexOf(F_TEL)
-    if i5 >= 0:
-        layer.setFieldAlias(i5, "Téléphone")
-    i6 = layer.fields().indexOf(F_DATE)
-    if i6 >= 0:
+    idx = fields.indexOf(F_DATE)
+    if idx >= 0:
         from .tracking import date_expression       # import tardif : tracking dépend de joiner, qui dépend de layers
-        layer.setFieldAlias(i6, "Date Bornage")
-        layer.setDefaultValueDefinition(i6, QgsDefaultValue(date_expression(), True))
-        cfg = layer.editFormConfig()
-        cfg.setReadOnly(i6, True)
-        layer.setEditFormConfig(cfg)
+        layer.setDefaultValueDefinition(idx, QgsDefaultValue(date_expression(), True))
+    idx = fields.indexOf(F_PV)
+    if idx >= 0:            # modifiable : une date peut être corrigée à la main
+        layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("DateTime", {
+            "field_format": "dd/MM/yyyy", "display_format": "dd/MM/yyyy", "calendar_popup": True, "allow_null": True}))
+    cfg = layer.editFormConfig()
+    for name in READ_ONLY:
+        if fields.indexOf(name) >= 0:
+            cfg.setReadOnly(fields.indexOf(name), True)
+    layer.setEditFormConfig(cfg)
     hide_fid(layer)
     order_form(layer)
 
