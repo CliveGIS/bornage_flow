@@ -3,15 +3,19 @@
 import os
 
 from qgis.core import QgsProject, QgsVectorLayer
-from qgis.PyQt.QtWidgets import QFileDialog, QListWidget
+from qgis.PyQt.QtWidgets import QFileDialog, QListWidget, QMessageBox
 
 from ...core import dxf as core
 from ...core import layers, styles
-from ...core.constants import DXF_NAME, F_LEGIBLE
-from ..widgets import add_choice, button, choices, heading, hint, new_card, page, path_rows, show_card, small
+from ...core.compat import enum
+from ...core.constants import BACKUP_DIR, DXF_NAME, F_LEGIBLE
+from ..widgets import (
+    add_choice, button, choices, heading, hint, new_card, notes_html, page, path_rows, show_card, small,
+)
 from .base import StepBase
 
 NO_DXF = "Importez d'abord les lignes du DXF (bouton « Importer les lignes »)."
+SHOWN = 15          # parcelles listées dans la carte
 
 
 class DxfStep(StepBase):
@@ -98,7 +102,17 @@ class DxfStep(StepBase):
             return
         legible, style_error = lyr.fields().indexOf(F_LEGIBLE) >= 0, None
         with self._job(self.card5c, "Échec de la détection") as job:
-            rec = core.compute_consistance(lyr, dxf)
+            rec = core.detect(lyr, dxf)
+        if not job.ok:
+            return
+        keep = self._ask_consistance(rec.changes)
+        if keep is None:
+            show_card(self.card5c, "warn", "Détection annulée : aucune parcelle n'a été modifiée.")
+            return
+        with self._job(self.card5c, "Échec de la détection") as job:
+            core.apply(lyr, rec, keep)
+            if rec.changes:
+                lyr.selectByIds([c.fid for c in rec.changes])       # visibles tout de suite sur la carte
             if legible:
                 try:
                     styles.apply_parcelles_style(lyr)       # ajoute la ligne « Consistance DXF » à l'étiquette
@@ -111,6 +125,8 @@ class DxfStep(StepBase):
         if rec.by_layer:
             top = sorted(rec.by_layer.items(), key=lambda kv: -kv[1])[:10]
             html += small("Parcelles concernées par layer : " + ", ".join(f"{k} ({n})" for k, n in top))
+        if rec.backup:
+            html += small(f"Copie de sécurité : {BACKUP_DIR}/{os.path.basename(rec.backup)}")
         if style_error is not None:
             html += f"<br>Champ rempli, mais l'étiquette n'a pas pu être mise à jour : {style_error}"
         elif legible:
@@ -118,4 +134,25 @@ class DxfStep(StepBase):
         else:
             html += small("Faites l'étape 2 pour que l'étiquette affiche la consistance DXF.")
         self._refresh_label_fields()
+        if rec.changes:
+            html += notes_html(
+                [f"{len(rec.changes)} parcelle(s) déjà positive(s) ou négative(s) à vérifier, sélectionnée(s) sur la "
+                 f"carte ({'ancienne consistance gardée' if keep else 'consistance mise à jour'}) :"]
+                + [f"▸ {c}" for c in rec.changes[:SHOWN]]
+                + ([f"et {len(rec.changes) - SHOWN} autre(s)."] if len(rec.changes) > SHOWN else []))
         show_card(self.card5c, "ok" if style_error is None else "warn", html)
+
+    def _ask_consistance(self, changes):
+        """Parcelles déjà bornées : True = garder l'ancienne consistance, False = mettre à jour, None = annulé."""
+        if not changes:
+            return False
+        box = QMessageBox(self)
+        box.setWindowTitle("BornageFlow — le plan a changé")
+        box.setIcon(enum(QMessageBox, "Icon", "Warning"))
+        box.setText(f"{len(changes)} parcelle(s) déjà positive(s) ou négative(s) n'ont plus le même contenu "
+                    "dans ce DXF. Mettre à jour leur consistance ?")
+        box.setInformativeText("Le statut, l'observation et les dates sont gardés dans les deux cas. "
+                               "La liste est dans les détails.")
+        box.setDetailedText("Parcelle ; statut ; avant → après\n" + "\n".join(str(c) for c in changes))
+        return (True, False, None)[self._choose(
+            box, ("Non, garder l'ancienne", "Oui, mettre à jour", "Annuler"), 0)]

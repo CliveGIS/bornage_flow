@@ -56,7 +56,7 @@ Un module appelle ceux de son niveau ou des niveaux inférieurs. Une seule excep
 | `tracking.py` | Date automatique des statuts | `date_expression`, `ensure_date_field` |
 | `styles.py`, `qml_adapt.py` | Application des QML, étiquettes | `apply_parcelles_style` |
 | `monthly.py` | Livraisons successives, avancement | `make_plan`, `update`, `backup`, `progress` |
-| `dxf.py` | Plan DXF et chevauchements | `import_lines`, `compute_consistance` |
+| `dxf.py` | Plan DXF et chevauchements | `import_lines`, `detect`, `apply` |
 | `details.py` | Groupe DETAILS_BORNAGE | `setup` |
 | `existant.py` | Titres et bornes existants (riverains) | `setup` |
 | `basemaps.py` | Fonds de carte | `BASEMAPS`, `add_basemaps` |

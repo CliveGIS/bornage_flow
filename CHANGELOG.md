@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.30.0
+- Étape 5 : quand un nouveau DXF change le contenu d'une parcelle déjà positive ou négative, le plugin prévient avant d'écrire, montre la consistance avant et après, et demande s'il faut la garder ou la mettre à jour. Le statut ne change jamais. Les parcelles à vérifier sont sélectionnées sur la carte.
+
 ## 1.29.0
 - QField : le bouton « Jour » devient « Bilan », avec deux vues, Jour et Mois. Le mois montre les totaux par statut, les jours de terrain, la moyenne et une barre par jour ; toucher une barre ouvre ce jour. Bilan du mois à copier dans un message. Le contenu défile quand le téléphone est couché.
 

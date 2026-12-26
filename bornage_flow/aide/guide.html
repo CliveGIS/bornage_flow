@@ -184,6 +184,16 @@ B10 500197.94 349587.61</pre>
 <li><b>Détecter les entités par parcelle</b> : écrit par exemple <code>1 PUITS + 1 SENTIER</code> dans Consistance DXF et dans l'étiquette.</li>
 </ol>
 <p>Refaites le point 3 à chaque nouveau DXF ou nouveau DAT.</p>
+<h3>Le nouveau plan change une parcelle déjà bornée</h3>
+<p>Un puits ou un sentier peut apparaître dans une parcelle <b>déjà positive ou négative</b>. Le plugin le signale avant d'écrire, avec le contenu avant et après :</p>
+<img src="img/question_dxf.png" alt="Question : garder l'ancienne consistance ou la mettre à jour" style="max-width:600px">
+<ul>
+<li><b>Non, garder l'ancienne</b> : ces parcelles ne changent pas. L'alerte reviendra à la prochaine détection.</li>
+<li><b>Oui, mettre à jour</b> : la consistance suit le nouveau plan, après une copie de sécurité dans <code>SAUVEGARDES</code>.</li>
+<li><b>Annuler</b> : rien n'est écrit.</li>
+</ul>
+<p>Le <b>statut ne change jamais tout seul</b>. Les parcelles sont ensuite sélectionnées sur la carte : vérifiez-les, et passez en Retour celles qu'il faut revoir sur le terrain. Les autres parcelles sont mises à jour sans question.</p>
+<div class="note"><b>Beaucoup de parcelles dans l'alerte ?</b> Vérifiez que les layers inutiles (<code>PLLE</code>…) sont supprimés et que le DXF contient toute la sous-zone. Sinon, annulez.</div>
 
 <h2 id="e6">6. Détails</h2>
 <img src="img/etape_6.png" alt="Étape 6 : groupe DETAILS_BORNAGE créé">
@@ -339,7 +349,7 @@ B10 500197.94 349587.61</pre>
 <tr><td>Nom, prénom et autres colonnes</td><td>Le dernier Excel, sauf si la case est vide. <b>Corrigez donc aussi l'Excel</b>, sinon l'ancien nom reviendra.</td></tr>
 <tr><td>Téléphone</td><td>Les deux : celui du terrain d'abord, puis celui de l'Excel s'il est différent</td></tr>
 <tr><td>Tranche</td><td>La première livraison</td></tr>
-<tr><td>Consistance DXF</td><td>La dernière détection</td></tr>
+<tr><td>Consistance DXF</td><td>La dernière détection. Pour une parcelle déjà positive ou négative, le plugin demande.</td></tr>
 <tr><td>Borneur et date de bornage</td><td>Le dernier Excel de l'étape 9, sauf si la case est vide</td></tr>
 </table></div>
 

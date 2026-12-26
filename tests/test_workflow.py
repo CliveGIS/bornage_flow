@@ -14,7 +14,7 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from qgis.core import NULL, QgsApplication, QgsFeatureRequest, QgsGeometry, QgsProject  # noqa: E402
+from qgis.core import NULL, QgsApplication, QgsFeature, QgsFeatureRequest, QgsGeometry, QgsProject  # noqa: E402
 
 APP = QgsApplication([], True)
 APP.initQgis()
@@ -93,7 +93,9 @@ class Workflow(unittest.TestCase):
         layers.add_to_project(res.layer, bottom=True)
         self.assertEqual(res.n_ignored, 54)
         self.assertEqual(dxf.delete_layers(res.layer, ["PLLE"]), 40)
-        rec = dxf.compute_consistance(self.parcelles, res.layer)
+        rec = dxf.detect(self.parcelles, res.layer)
+        self.assertEqual(rec.changes, [])                       # première détection : rien à comparer
+        dxf.apply(self.parcelles, rec)
         self.assertGreater(rec.with_dxf, 0)
         self.assertEqual(set(rec.by_layer), {"CLOTURE", "OUED", "PUITS", "SENTIER"})
 
@@ -222,6 +224,39 @@ class Workflow(unittest.TestCase):
             borneurs.update(self.parcelles, excel, 0, 1, -1)
         with self.assertRaises(layers.LayerError):
             borneurs.update(self.parcelles, excel, 0, 1, 1)
+
+    def test_9d_dxf_change(self):
+        """Nouveau plan : un puits de plus dans 2001 (positive) et dans 2010 (sans résultat)."""
+        plan = QgsProject.instance().mapLayersByName("DXF")[0]
+        before = {t: layers.getter(self.parcelles, "Consistance_DXF")(self.row(t)) for t in ("2001", "2010")}
+        # les nouvelles parcelles du mois 2, sans résultat, ne donnent pas d'alerte
+        self.assertEqual(dxf.detect(self.parcelles, plan).changes, [])
+        added = []
+        for t in ("2001", "2010"):
+            x, y = self.row(t).geometry().centroid().asPoint()
+            f = QgsFeature(plan.fields())
+            f["Layer"] = "FORAGE"
+            f.setGeometry(QgsGeometry.fromWkt(f"MULTILINESTRING(({x} {y}, {x + 1} {y + 1}))"))
+            added.append(f)
+        self.assertTrue(plan.dataProvider().addFeatures(added)[0])
+
+        def values():
+            return [layers.getter(self.parcelles, "Consistance_DXF")(self.row(t)) for t in ("2001", "2010")]
+
+        rec = dxf.detect(self.parcelles, plan)
+        self.assertEqual([(c.titref, c.statut, c.old) for c in rec.changes], [("2001", "Positif", before["2001"])])
+        self.assertIn("1 FORAGE", rec.changes[0].new)
+        self.assertEqual(values(), list(before.values()))       # detect() n'écrit rien
+        dxf.apply(self.parcelles, rec, keep=True)
+        self.assertEqual((values()[0], rec.backup), (before["2001"], ""))
+        self.assertIn("1 FORAGE", values()[1])
+        rec = dxf.detect(self.parcelles, plan)                  # toujours différente : l'alerte revient
+        self.assertEqual(len(rec.changes), 1)
+        dxf.apply(self.parcelles, rec)
+        self.assertIn("1 FORAGE", values()[0])
+        self.assertTrue(os.path.isfile(rec.backup))
+        self.assertEqual(self.row("2001")["Statut_Bornage"], "Positif")
+        self.assertEqual(dxf.detect(self.parcelles, plan).changes, [])
 
     def pv(self, *titrefs):
         rows = [self.row(t) for t in titrefs]

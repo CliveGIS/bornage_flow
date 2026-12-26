@@ -202,13 +202,3 @@ class ImportStep(StepBase):
     def _changes_text(changes):
         return "Parcelle ; statut ; plus grand écart\n" + "\n".join(
             f"{c.titref} ; {c.statut} ; {c.gap:.2f} m" for c in changes)
-
-    @staticmethod
-    def _choose(box, texts, default):
-        """Numéro du bouton choisi ; le dernier annule (touche Échap)."""
-        buttons = [box.addButton(text, enum(QMessageBox, "ButtonRole", role))
-                   for text, role in zip(texts, ("AcceptRole", "DestructiveRole", "RejectRole"))]
-        box.setDefaultButton(buttons[default])
-        box.setEscapeButton(buttons[-1])
-        (getattr(box, "exec", None) or box.exec_)()
-        return next((i for i, b in enumerate(buttons) if b == box.clickedButton()), len(buttons) - 1)

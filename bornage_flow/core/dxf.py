@@ -10,10 +10,12 @@ from qgis.core import (
 
 from .log import log_ignored
 from .compat import NULL
-from .constants import CRS, DXF_NAME, F_DXF
+from .constants import CRS, DXF_NAME, F_DXF, F_STATUT, F_TITREF
 from .joiner import _check, _ensure_fields, _write
-from .layers import LayerError, write_gpkg
+from .layers import LayerError, getter, write_gpkg
+from .monthly import LOCKED, backup
 from .progress import chunks, track
+from .qfield import layer_file
 
 NO_LAYER = "(sans layer)"
 
@@ -32,6 +34,23 @@ class ConsRecap(object):
         self.with_dxf = 0
         self.without_dxf = 0
         self.by_layer = {}              # layer -> nombre de parcelles concernées
+        self.values = {}                # identifiant -> nouvelle consistance ('' si aucune entité)
+        self.changes = []               # [ConsChange] : parcelles positives ou négatives dont la consistance change
+        self.backup = ""
+
+
+class ConsChange(object):
+    """Parcelle déjà positive ou négative : le nouveau plan ne dit plus la même chose."""
+
+    def __init__(self, fid, titref, statut, old, new):
+        self.fid = fid
+        self.titref = titref
+        self.statut = statut
+        self.old = old
+        self.new = new
+
+    def __str__(self):
+        return f"{self.titref} ; {self.statut} ; {self.old or 'rien'} → {self.new or 'rien'}"
 
 
 def _is_line(geom):
@@ -153,11 +172,10 @@ def delete_layers(layer, names):
     return len(ids)
 
 
-def compute_consistance(parcelles, dxf):
-    """Compte, par parcelle et par Layer, les entités DXF qui l'intersectent -> champ Consistance_DXF."""
+def detect(parcelles, dxf):
+    """Compte, par parcelle et par Layer, les entités DXF qui l'intersectent, sans rien écrire : voir apply()."""
     _check(parcelles)
     fld = layer_field(dxf)
-    (fidx,) = _ensure_fields(parcelles, [F_DXF])
 
     tr = None
     if dxf.crs().isValid() and parcelles.crs().isValid() and dxf.crs() != parcelles.crs():
@@ -176,7 +194,8 @@ def compute_consistance(parcelles, dxf):
         index.addFeature(nf)
         geoms[f.id()] = (g, _name(f[fld]))
 
-    rec, changes = ConsRecap(), {}
+    titref, statut, consistance = (getter(parcelles, n) for n in (F_TITREF, F_STATUT, F_DXF))
+    rec, first = ConsRecap(), True
     for p in track(parcelles.getFeatures(), "Recherche dans chaque parcelle", parcelles.featureCount()):
         rec.n_parcelles += 1
         pg, counts = p.geometry(), {}
@@ -193,6 +212,24 @@ def compute_consistance(parcelles, dxf):
                 rec.by_layer[name] = rec.by_layer.get(name, 0) + 1
         else:
             rec.without_dxf += 1
-        changes[p.id()] = {fidx: format_consistance(counts) if counts else NULL}
-    _write(parcelles, changes)
+        old, new = consistance(p), format_consistance(counts)
+        rec.values[p.id()] = new
+        first = first and not old
+        if old != new and statut(p) in LOCKED:
+            rec.changes.append(ConsChange(p.id(), titref(p), statut(p), old, new))
+    if first:                           # première détection du projet : rien à comparer
+        rec.changes = []
+    rec.changes.sort(key=lambda c: (len(c.titref), c.titref))
     return rec
+
+
+def apply(parcelles, rec, keep=False):
+    """Écrit Consistance_DXF. keep : les parcelles de rec.changes gardent leur ancienne valeur.
+
+    Sinon une copie de sécurité garde la trace de ce que valaient ces parcelles."""
+    path = layer_file(parcelles)
+    if rec.changes and not keep and path:
+        rec.backup = backup(path)
+    (fidx,) = _ensure_fields(parcelles, [F_DXF])
+    kept = {c.fid for c in rec.changes} if keep else set()
+    _write(parcelles, {fid: {fidx: text or NULL} for fid, text in rec.values.items() if fid not in kept})
