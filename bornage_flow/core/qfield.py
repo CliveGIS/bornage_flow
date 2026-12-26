@@ -10,7 +10,7 @@ Règles appliquées :
   * ZIP léger : le projet, le bouton de recherche et les fichiers des couches du projet, rien d'autre. Les DAT, Excel,
     DXF, SHP… du dossier restent sur l'ordinateur ; les GeoPackage sont compactés avant la compression ;
   * recherche : titref est le nom d'affichage des Parcelles et un petit plugin QField (projet.qml, à côté du projet)
-    ajoute les boutons « N° » (recherche) et « Jour » (rapport du jour) ;
+    ajoute les boutons « N° » (recherche) et « Bilan » (jour et mois) ;
   * projet en première position dans le ZIP : QField ouvre le premier .qgs/.qgz qu'il rencontre.
 """
 import json
@@ -336,14 +336,14 @@ def _setup_search(parcelles):
 
 
 def _write_search_plugin(project_path, lyr):
-    """Écrit le plugin QField (« N° » et « Jour ») à côté du projet. Retourne un avertissement, ou ''."""
+    """Écrit le plugin QField (« N° » et « Bilan ») à côté du projet. Retourne un avertissement, ou ''."""
     if lyr is None:
         return ""
     path = os.path.splitext(project_path)[0] + ".qml"
     if os.path.exists(path):
         with open(path, encoding="utf-8", errors="replace") as fh:
             if not fh.read(200).startswith(PLUGIN_MARK):    # style ou plugin de l'utilisateur : jamais écrasé
-                return (f"« {os.path.basename(path)} » existe déjà : les boutons « N° » et « Jour » n'ont "
+                return (f"« {os.path.basename(path)} » existe déjà : les boutons « N° » et « Bilan » n'ont "
                         "pas été ajoutés. Renommez ce fichier puis relancez.")
     labels = get_label_map(lyr)
     numbers = [str(v) for v in lyr.uniqueValues(lyr.fields().indexOf(F_TITREF)) if v]

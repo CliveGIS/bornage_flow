@@ -131,7 +131,7 @@ class Workflow(unittest.TestCase):
         with open(os.path.join(self.m1, "SZ1.qml"), encoding="utf-8") as fh:
             code = fh.read()
         self.assertNotIn("@CONFIG@", code)
-        self.assertIn('"dateField": "Date_Bornage"', code)      # rapport « Jour »
+        self.assertIn('"dateField": "Date_Bornage"', code)      # bouton « Bilan »
 
     def test_9a_livraison_suivante(self):
         self.saisir("2001", Statut_Bornage="Positif", Observation_Bornage="RAS")

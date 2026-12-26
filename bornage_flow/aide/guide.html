@@ -209,7 +209,7 @@ B10 500197.94 349587.61</pre>
 <ul>
 <li>copie dans le dossier les couches rangées ailleurs, pour qu'il ne manque rien ;</li>
 <li>prépare le formulaire de saisie et ajoute un champ Téléphone s'il n'y en a pas ;</li>
-<li>ajoute les boutons <b>N°</b> (recherche) et <b>Jour</b> (rapport du jour).</li>
+<li>ajoute les boutons <b>N°</b> (recherche) et <b>Bilan</b> (jour et mois).</li>
 </ul>
 <p><b>Le ZIP est léger.</b> Il contient seulement le projet, les couches de la légende et les boutons de terrain. Vos DAT, Excel, DXF et SHP d'origine restent sur l'ordinateur : leur contenu utile est déjà dans les couches. Pour alléger encore, retirez du projet les couches dont vous n'avez pas besoin sur le terrain, puis relancez l'étape.</p>
 <p>Enregistrez vos modifications en cours avant de cliquer.</p>
@@ -243,7 +243,7 @@ B10 500197.94 349587.61</pre>
 <ol>
 <li>Envoyez le ZIP sur le téléphone (câble, e-mail, cloud, messagerie).</li>
 <li>Dans QField : <b>Ouvrir un fichier local</b>, bouton <b>+</b>, puis <b>Importer un projet depuis le ZIP</b>.</li>
-<li>QField demande l'autorisation d'activer le plugin du projet : <b>acceptez</b>. Ce sont les boutons <b>N°</b> et <b>Jour</b>.</li>
+<li>QField demande l'autorisation d'activer le plugin du projet : <b>acceptez</b>. Ce sont les boutons <b>N°</b> et <b>Bilan</b>.</li>
 </ol>
 <div class="note warn"><b>Attention.</b> Réimporter un projet du même nom peut remplacer celui du téléphone, avec ses saisies. <a href="#retour">Récupérez toujours les saisies</a> avant d'importer un nouveau ZIP.</div>
 <h3>Trouver une parcelle</h3>
@@ -254,10 +254,17 @@ B10 500197.94 349587.61</pre>
 <p>Le plus utile est en haut : statut, observation, téléphone, puis le bouton <b>Voir dans Apple Maps</b>, qui ouvre la position exacte avec un marqueur.</p>
 <p><b>Date de sortie terrain</b> se remplit toute seule à chaque changement de statut et garde l'historique, le plus récent en premier. Une erreur corrigée dans les 5 minutes ne laisse pas de trace. L'heure est celle du téléphone.</p>
 
-<h3>Faire le rapport du jour</h3>
-<p>En fin de journée, touchez <b>Jour</b>. Vous voyez le nombre d'affaires traitées, les totaux par statut, l'heure de la première et de la dernière saisie, et ce qui reste à faire. Les flèches montrent les jours précédents.</p>
-<img src="img/rapport_qfield.png" alt="Rapport du jour dans QField, en mode clair et en mode sombre">
-<p><b>Copier le rapport</b> prépare un texte complet, avec les numéros et les observations : collez-le dans WhatsApp ou un e-mail. Le rapport compte les statuts enregistrés sur ce téléphone. Une parcelle modifiée plusieurs fois compte une seule fois, avec son dernier statut du jour.</p>
+<h3>Bilan du jour et du mois</h3>
+<p>Touchez <b>Bilan</b>. En haut, choisissez <b>Jour</b> ou <b>Mois</b>. Les flèches montrent les périodes précédentes.</p>
+<img src="img/rapport_qfield.png" alt="Bilan du jour et bilan du mois dans QField, en mode clair et en mode sombre">
+<div class="tab"><table>
+<tr><th>Vue</th><th>Contenu</th></tr>
+<tr><td>Jour</td><td>Affaires traitées, totaux par statut, heure de la première et de la dernière saisie</td></tr>
+<tr><td>Mois</td><td>Affaires traitées, totaux par statut, jours de terrain, moyenne et une barre par jour. Touchez une barre pour ouvrir ce jour.</td></tr>
+</table></div>
+<p><b>Reste à faire</b> est toujours le chiffre actuel, même quand vous regardez une période passée.</p>
+<p>Le bouton du bas prépare un texte à coller dans WhatsApp ou un e-mail : les numéros et les observations pour un jour, le détail jour par jour pour un mois.</p>
+<p>Le bilan compte les statuts enregistrés dans le projet ouvert. Une parcelle modifiée plusieurs fois compte une seule fois, avec son dernier statut de la période : le total du mois peut donc être plus petit que la somme des jours. Un résultat « date inconnue » n'est pas compté.</p>
 
 <h2 id="retour">Récupérer les saisies</h2>
 <p>Sur Android, dans la liste des projets de QField, ouvrez le menu <b>⋮</b> du dossier, puis <b>Envoyer le dossier compressé à…</b> ou <b>Exporter vers le dossier…</b>. Sur iPhone, passez par le dossier QField de l'application Fichiers ou par un ordinateur.</p>
@@ -346,7 +353,7 @@ B10 500197.94 349587.61</pre>
 <tr><td><code>DETAILS_BORNAGE.gpkg</code></td><td>Les détails dessinés</td></tr>
 <tr><td><code>EXISTANT_titres.gpkg</code> et <code>EXISTANT_bornes.gpkg</code></td><td>Les titres et bornes des riverains</td></tr>
 <tr><td><code>SZ1.qgz</code></td><td>Le projet QGIS</td></tr>
-<tr><td><code>SZ1.qml</code></td><td>Les boutons N° et Jour pour QField</td></tr>
+<tr><td><code>SZ1.qml</code></td><td>Les boutons N° et Bilan pour QField</td></tr>
 <tr><td><code>SZ1_QField.zip</code></td><td>Le projet et ses couches, prêts pour les téléphones</td></tr>
 <tr><td><code>SAUVEGARDES/</code></td><td>Copies de sécurité, jamais mises dans le ZIP</td></tr>
 </table></div>
@@ -363,7 +370,7 @@ B10 500197.94 349587.61</pre>
 <tr><td>« mode édition »</td><td>Enregistrez, puis fermez l'édition (crayon) avant de relancer.</td></tr>
 <tr><td>« Impossible de remplacer… »</td><td>Le fichier est ouvert ailleurs. Fermez l'autre projet ou retirez la couche.</td></tr>
 <tr><td>Le fichier Excel ne s'ouvre pas</td><td>Fermez-le dans Excel. Si c'est un <code>.xls</code>, enregistrez-le en <code>.xlsx</code>.</td></tr>
-<tr><td>Pas de bouton N° ou Jour dans QField</td><td>Rouvrez le projet et acceptez l'autorisation. Le ZIP doit venir de l'étape 8.</td></tr>
+<tr><td>Pas de bouton N° ou Bilan dans QField</td><td>Rouvrez le projet et acceptez l'autorisation. Le ZIP doit venir de l'étape 8.</td></tr>
 <tr><td>Une étiquette manque</td><td>Zoomez : QGIS cache les étiquettes qui se chevauchent.</td></tr>
 </table></div>
 

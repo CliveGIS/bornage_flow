@@ -187,7 +187,7 @@ Ajoutez ensuite un test dans `tests/test_workflow.py`, une section dans `aide/gu
 | Ajouter un statut | Une ligne dans `STATUTS` (`constants.py`), une règle dans `styles.py` sur le modèle de `ensure_retour_rule` |
 | Changer l'ordre du formulaire | `form_order` (`core/layers.py`) |
 | Reconnaître un autre nom de colonne téléphone | `_TEL_RE` (`core/layers.py`) |
-| Modifier les boutons du téléphone | `qfield/terrain.qml` (recherche « N° » et rapport « Jour »). `@CONFIG@` est remplacé à l'étape 8. |
+| Modifier les boutons du téléphone | `qfield/terrain.qml` (recherche « N° » et « Bilan » du jour et du mois). `@CONFIG@` est remplacé à l'étape 8. |
 
 ## Tester
 
@@ -216,7 +216,7 @@ Classés par utilité pour les équipes de terrain. Ouvrez une *issue* avant de 
 ### Priorité
 
 - **Réunir les saisies de plusieurs téléphones.** C'est le chaînon manquant : chaque QField renvoie sa propre copie. L'outil lirait plusieurs GeoPackage et, pour chaque parcelle, garderait la saisie la plus récente. `Date_Bornage` fournit déjà la date de chaque statut. À résoudre : une observation modifiée sans changement de statut n'est pas datée, donc les vrais conflits doivent être montrés à l'utilisateur.
-- **Rapport d'avancement** en Excel ou PDF, par tranche et par statut. Le rapport du jour existe déjà dans QField. `monthly.progress()` donne déjà les chiffres.
+- **Rapport d'avancement** en Excel ou PDF, par tranche et par statut. Le bilan du jour et du mois existe déjà dans QField. `monthly.progress()` donne déjà les chiffres.
 
 ### Ensuite
 

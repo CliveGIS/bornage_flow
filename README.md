@@ -16,7 +16,7 @@ BornageFlow prépare, suit et met à jour les opérations de bornage au Maroc : 
 | **Relier** | Les Excel « légible » et « état juridique » se joignent par numéro. Les doublons sont supprimés. |
 | **Voir** | Couleurs par statut, décompte dans la légende, étiquette complète sur chaque parcelle. |
 | **Enrichir** | Le plan DXF dit ce que contient chaque parcelle : `1 PUITS + 1 SENTIER`. |
-| **Partir sur le terrain** | Un clic crée un ZIP léger pour QField : formulaire dans le bon ordre, recherche par numéro, rapport du jour, lien Apple Maps. |
+| **Partir sur le terrain** | Un clic crée un ZIP léger pour QField : formulaire dans le bon ordre, recherche par numéro, bilan du jour et du mois, lien Apple Maps. |
 | **Tracer** | Chaque changement de statut est daté tout seul, avec l'historique. |
 | **Continuer** | La livraison suivante s'ajoute au travail existant. Statuts, observations et téléphones sont conservés. |
 
@@ -70,7 +70,7 @@ bornage_flow/      le plugin
   core/            le métier : un module par sujet, sans fenêtre
   ui/              la fenêtre ; un fichier par onglet dans ui/steps/
   styles/          les styles QGIS (QML), modifiables sans coder
-  qfield/          les boutons « N° » et « Jour » sur téléphone
+  qfield/          les boutons « N° » et « Bilan » sur téléphone
   aide/            le guide d'utilisation
   exemple/         les données fictives
 tests/             le parcours complet, rejoué automatiquement

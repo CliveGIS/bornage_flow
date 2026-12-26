@@ -20,7 +20,7 @@ S_RETOUR = "Retour"
 STATUTS = [("Positif", S_POSITIF), ("Négatif", S_NEGATIF), ("Retour Terrain", S_RETOUR),
            ("Sans Résultat", "Sans Résultat")]
 DEFAULT_STATUT = "Sans Résultat"
-STATUT_COLORS = {S_POSITIF: "#28DC28", S_NEGATIF: "#F01414", S_RETOUR: "#F2E600"}      # rapport du jour (QField)
+STATUT_COLORS = {S_POSITIF: "#28DC28", S_NEGATIF: "#F01414", S_RETOUR: "#F2E600"}      # bilan (QField)
 DETAILS_GROUP = "DETAILS_BORNAGE"
 DETAILS_GPKG = "DETAILS_BORNAGE.gpkg"
 F_NAME = "Name"

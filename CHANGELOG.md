@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.29.0
+- QField : le bouton « Jour » devient « Bilan », avec deux vues, Jour et Mois. Le mois montre les totaux par statut, les jours de terrain, la moyenne et une barre par jour ; toucher une barre ouvre ce jour. Bilan du mois à copier dans un message. Le contenu défile quand le téléphone est couché.
+
 ## 1.28.2
 - Étape 9 : le message donne le nombre de parcelles positives et négatives de chaque borneur.
 

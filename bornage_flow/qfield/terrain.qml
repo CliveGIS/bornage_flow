@@ -1,4 +1,4 @@
-// BornageFlow : recherche d'une parcelle et rapport du jour dans QField (fichier généré à l'étape 8, ne pas modifier)
+// BornageFlow : recherche d'une parcelle, bilan du jour et du mois dans QField (fichier généré à l'étape 8, ne pas modifier)
 import QtQuick
 import QtQuick.Controls
 
@@ -14,8 +14,10 @@ Item {
   readonly property color onMainColor: "#1A1A1A"      // lisible sur le vert de QField, en clair comme en sombre
   property var matches: []
   property string message: ""
-  property date day: new Date()
-  property var report: ({ "groups": [], "total": 0, "hours": "", "todo": -1 })
+  readonly property var monthNames: ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"]
+  property date day: new Date()       // jour affiché, ou un jour du mois affiché
+  property bool monthly: false        // bilan du mois au lieu du jour
+  property var report: ({ "groups": [], "total": 0, "detail": "", "todo": -1, "days": [], "most": 0 })
 
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(searchButton);
@@ -181,28 +183,57 @@ Item {
     }
   }
 
-  // Statuts saisis ce jour-là, lus dans l'historique « 2026-12-25 10:15:02 Positif | 2026-11-30 16:40:55 Retour »
+  function newGroups() {
+    return config.statuses.map(status => ({ "value": status.value, "label": status.label, "color": status.color, "items": [] }));
+  }
+
+  function addTo(groups, status, item) {
+    let group = groups.find(candidate => candidate.value === status);
+    if (!group) {
+      group = { "value": status, "label": status, "color": "", "items": [] };
+      groups.push(group);
+    }
+    group.items.push(item);
+  }
+
+  function countAll(groups) {
+    return groups.reduce((sum, group) => sum + group.items.length, 0);
+  }
+
+  // Statuts saisis dans la période, lus dans l'historique « 2026-12-25 10:15:02 Positif | 2026-11-30 16:40:55 Retour »
   function buildReport() {
     const layer = parcelles();
-    const key = Qt.formatDate(day, "yyyy-MM-dd");
-    const groups = config.statuses.map(status => ({ "value": status.value, "label": status.label, "color": status.color, "items": [] }));
+    const key = Qt.formatDate(day, monthly ? "yyyy-MM" : "yyyy-MM-dd");
+    const groups = newGroups();
+    const days = [];
     const times = [];
     let todo = 0;
+    if (monthly) {
+      const length = new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate();
+      for (let n = 1; n <= length; n++) {
+        days.push({ "number": n, "groups": newGroups(), "total": 0 });
+      }
+    }
     if (layer) {
       forEachFeature(layer, "\"" + config.dateField + "\" LIKE '%" + key + "%'", Infinity, feature => {
-          // Le plus récent est en premier : un seul résultat par parcelle, le dernier de la journée
-          const entry = textOf(feature.attribute(config.dateField)).split("|").map(text => text.trim()).find(text => text.startsWith(key));
-          const status = entry ? entry.substring(20) : config.defaultStatus;
-          if (status === config.defaultStatus) {
-            return;
-          }
-          let group = groups.find(candidate => candidate.value === status);
-          if (!group) {
-            group = { "value": status, "label": status, "color": "", "items": [] };
-            groups.push(group);
-          }
-          times.push(entry.substring(11, 16));
-          group.items.push({ "number": textOf(feature.attribute(config.field)), "note": textOf(feature.attribute(config.noteField)) });
+          // Le plus récent est en premier : un seul résultat par parcelle, le dernier de la période
+          const entries = textOf(feature.attribute(config.dateField)).split("|").map(text => text.trim()).filter(text => text.startsWith(key));
+          const item = { "number": textOf(feature.attribute(config.field)), "note": textOf(feature.attribute(config.noteField)) };
+          const seen = {};
+          entries.forEach((entry, position) => {
+              const status = entry.substring(20);
+              const date = entry.substring(0, 10);
+              if (status !== config.defaultStatus) {
+                if (position === 0) {
+                  times.push(entry.substring(11, 16));
+                  addTo(groups, status, item);
+                }
+                if (monthly && !seen[date]) {
+                  addTo(days[Number(date.substring(8)) - 1].groups, status, item);
+                }
+              }
+              seen[date] = true;
+            });
         });
       if (config.legibleField !== "") {
         const status = "coalesce(\"" + config.statusField + "\", '" + config.defaultStatus + "')";
@@ -210,21 +241,38 @@ Item {
       }
     }
     groups.forEach(group => group.items.sort(compareNumbers));
+    days.forEach(item => item.total = countAll(item.groups));
     times.sort();
+    const total = times.length;
+    const worked = days.filter(item => item.total > 0).length;
     report = {
       "groups": groups,
-      "total": times.length,
-      "hours": times.length > 0 ? times[0] + " → " + times[times.length - 1] : "",
-      "todo": config.legibleField !== "" ? todo : -1
+      "total": total,
+      "detail": total === 0 ? "" : monthly ? worked + (worked > 1 ? " jours" : " jour") + " de terrain, " + Math.round(total / worked) + " par jour en moyenne" : times[0] + " → " + times[total - 1],
+      "todo": config.legibleField !== "" ? todo : -1,
+      "days": days,
+      "most": Math.max(0, ...days.map(item => item.total))
     };
   }
 
+  function periodName() {
+    return monthly ? monthNames[day.getMonth()] + " " + day.getFullYear() : Qt.formatDate(day, "dd/MM/yyyy");
+  }
+
   function reportText() {
-    const lines = ["Rapport du " + Qt.formatDate(day, "dd/MM/yyyy") + " : " + config.project, "",
-      report.total + " affaire(s) traitée(s)" + (report.hours !== "" ? " (" + report.hours + ")" : "")];
+    const lines = [(monthly ? "Bilan du mois, " : "Rapport du ") + periodName() + " : " + config.project, "",
+      report.total + " affaire(s) traitée(s)" + (report.detail !== "" ? " (" + report.detail + ")" : "")];
     report.groups.forEach(group => lines.push(group.label + " : " + group.items.length));
     if (report.todo >= 0) {
       lines.push("Reste à faire : " + report.todo);
+    }
+    if (monthly) {
+      lines.push("", "Par jour :");
+      report.days.filter(item => item.total > 0).forEach(item => {
+          const parts = item.groups.filter(group => group.items.length > 0).map(group => group.label + " " + group.items.length);
+          lines.push(String(item.number).padStart(2, "0") + Qt.formatDate(day, "/MM") + " : " + item.total + " (" + parts.join(", ") + ")");
+        });
+      return lines.join("\n");
     }
     report.groups.filter(group => group.items.length > 0).forEach(group => {
         lines.push("", group.label + " :");
@@ -238,13 +286,16 @@ Item {
     return lines.join("\n");
   }
 
-  function moveDay(offset) {
-    const moved = new Date(day);
-    moved.setDate(moved.getDate() + offset);
-    if (moved <= new Date()) {
-      day = moved;
-      buildReport();
-    }
+  function showReport(date, month) {
+    const now = new Date();
+    day = date > now ? now : date;
+    monthly = month;
+    buildReport();
+  }
+
+  // Un mois s'ouvre sur son dernier jour : revenir à « Jour » reste dans le même mois
+  function move(offset) {
+    showReport(monthly ? new Date(day.getFullYear(), day.getMonth() + offset + 1, 0) : new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset), monthly);
   }
 
   // ---------------------------------------------------------------- recherche « N° »
@@ -379,20 +430,41 @@ Item {
     }
   }
 
-  // ---------------------------------------------------------------- rapport du jour
+  // ---------------------------------------------------------------- bilan du jour et du mois
   ToolButton {
     id: reportButton
     objectName: "bornageFlowReportButton"
-    text: "Jour"
-    fontSize: 14
+    text: "Bilan"
+    fontSize: 13
     onClicked: {
-      plugin.day = new Date();
-      plugin.buildReport();
+      plugin.showReport(new Date(), false);
       reportSheet.open();
     }
   }
 
-  component DayArrow: PlainText {
+  component Choice: Rectangle {
+    id: choice
+    property alias text: choiceText.text
+    property bool selected: false
+    signal clicked
+    height: 36
+    radius: 6
+    color: selected ? Theme.mainColor : "transparent"
+
+    PlainText {
+      id: choiceText
+      anchors.centerIn: parent
+      color: choice.selected ? plugin.onMainColor : Theme.mainTextColor
+      font.pixelSize: 15
+      font.bold: choice.selected
+    }
+    MouseArea {
+      anchors.fill: parent
+      onClicked: choice.clicked()
+    }
+  }
+
+  component PeriodArrow: PlainText {
     id: arrow
     signal clicked
     width: 44
@@ -410,107 +482,219 @@ Item {
   Sheet {
     id: reportSheet
     objectName: "bornageFlowReportSheet"
-    readonly property bool isToday: Qt.formatDate(plugin.day, "yyyyMMdd") === Qt.formatDate(new Date(), "yyyyMMdd")
+    readonly property string format: plugin.monthly ? "yyyyMM" : "yyyyMMdd"
+    readonly property bool isCurrent: Qt.formatDate(plugin.day, format) === Qt.formatDate(new Date(), format)
 
-    contentItem: Column {
-      spacing: 6
+    height: Math.min(implicitHeight, parent.height - y - 12)       // téléphone couché : le contenu défile
 
-      Row {
+    contentItem: Flickable {
+      implicitHeight: reportColumn.implicitHeight
+      contentHeight: reportColumn.implicitHeight
+      interactive: contentHeight > height
+      clip: true
+
+      Column {
+        id: reportColumn
         width: parent.width
-        DayArrow {
-          objectName: "bornageFlowPreviousDay"
-          text: "‹"
-          onClicked: plugin.moveDay(-1)
+        spacing: 6
+
+        Rectangle {
+          width: parent.width
+          height: 42
+          radius: 8
+          color: Theme.controlBackgroundColor
+          border.color: Theme.controlBorderColor
+          border.width: 1
+
+          Row {
+            anchors.fill: parent
+            anchors.margins: 3
+            Choice {
+              objectName: "bornageFlowDay"
+              width: parent.width / 2
+              text: "Jour"
+              selected: !plugin.monthly
+              onClicked: plugin.showReport(plugin.day, false)
+            }
+            Choice {
+              objectName: "bornageFlowMonth"
+              width: parent.width / 2
+              text: "Mois"
+              selected: plugin.monthly
+              onClicked: plugin.showReport(plugin.day, true)
+            }
+          }
         }
-        PlainText {
-          width: parent.width - 88
-          height: 44
-          text: (reportSheet.isToday ? "Aujourd'hui, " : "") + Qt.formatDate(plugin.day, "dd/MM/yyyy")
-          horizontalAlignment: Text.AlignHCenter
-          verticalAlignment: Text.AlignVCenter
-          font.bold: true
-        }
-        DayArrow {
-          objectName: "bornageFlowNextDay"
-          text: "›"
-          enabled: !reportSheet.isToday
-          onClicked: plugin.moveDay(1)
-        }
-      }
 
-      PlainText {
-        objectName: "bornageFlowReportTotal"
-        width: parent.width
-        text: plugin.report.total === 0 ? "Aucune affaire ce jour" : plugin.report.total + (plugin.report.total > 1 ? " affaires" : " affaire")
-        horizontalAlignment: Text.AlignHCenter
-        font.pixelSize: plugin.report.total === 0 ? 18 : 28
-        font.bold: true
-      }
-      PlainText {
-        width: parent.width
-        visible: text !== ""
-        text: plugin.report.hours
-        horizontalAlignment: Text.AlignHCenter
-        opacity: 0.7
-        font.pixelSize: 14
-      }
-
-      Repeater {
-        model: plugin.report.total > 0 ? plugin.report.groups : []
-
-        Item {
-          id: statusRow
-          required property var modelData
-          width: parent ? parent.width : 0
-          height: 38
-
-          Rectangle {
-            id: dot
-            anchors.left: parent.left
-            anchors.leftMargin: 14
-            anchors.verticalCenter: parent.verticalCenter
-            width: 14
-            height: 14
-            radius: 7
-            color: statusRow.modelData.color || Theme.secondaryTextColor
+        Row {
+          width: parent.width
+          PeriodArrow {
+            objectName: "bornageFlowPrevious"
+            text: "‹"
+            onClicked: plugin.move(-1)
           }
           PlainText {
-            anchors.left: dot.right
-            anchors.leftMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            text: statusRow.modelData.label
-          }
-          PlainText {
-            anchors.right: parent.right
-            anchors.rightMargin: 14
-            anchors.verticalCenter: parent.verticalCenter
-            text: statusRow.modelData.items.length
-            font.pixelSize: 18
+            width: parent.width - 88
+            height: 44
+            objectName: "bornageFlowPeriod"
+            text: (reportSheet.isCurrent && !plugin.monthly ? "Aujourd'hui, " : "") + plugin.periodName()
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             font.bold: true
           }
+          PeriodArrow {
+            objectName: "bornageFlowNext"
+            text: "›"
+            enabled: !reportSheet.isCurrent
+            onClicked: plugin.move(1)
+          }
         }
-      }
 
-      PlainText {
-        width: parent.width
-        visible: plugin.report.todo >= 0
-        text: "Reste à faire : " + plugin.report.todo
-        leftPadding: 14
-        opacity: 0.7
-        height: 34
-        verticalAlignment: Text.AlignVCenter
-      }
+        PlainText {
+          objectName: "bornageFlowReportTotal"
+          width: parent.width
+          text: plugin.report.total === 0 ? (plugin.monthly ? "Aucune affaire ce mois" : "Aucune affaire ce jour") : plugin.report.total + (plugin.report.total > 1 ? " affaires" : " affaire")
+          horizontalAlignment: Text.AlignHCenter
+          font.pixelSize: plugin.report.total === 0 ? 18 : 28
+          font.bold: true
+        }
+        PlainText {
+          width: parent.width
+          visible: text !== ""
+          text: plugin.report.detail
+          horizontalAlignment: Text.AlignHCenter
+          opacity: 0.7
+          font.pixelSize: 14
+        }
 
-      GreenButton {
-        objectName: "bornageFlowCopyReport"
-        width: parent.width
-        height: 44
-        visible: plugin.report.total > 0
-        text: "Copier le rapport"
-        onClicked: {
-          platformUtilities.copyTextToClipboard(plugin.reportText());
-          reportSheet.close();
-          plugin.win.displayToast("Rapport copié : collez-le dans votre message");
+        // Une barre par jour du mois ; toucher une barre ouvre ce jour
+        Item {
+          id: chart
+          objectName: "bornageFlowChart"
+          readonly property real step: (width - 28) / Math.max(1, plugin.report.days.length)
+          readonly property int barsHeight: 84
+          visible: plugin.monthly && plugin.report.total > 0
+          width: parent.width
+          height: barsHeight + 44
+
+          PlainText {
+            x: 14
+            text: "Affaires par jour, " + plugin.report.most + " au maximum"
+            opacity: 0.7
+            font.pixelSize: 12
+          }
+          Repeater {
+            model: chart.visible ? plugin.report.days : []
+
+            Item {
+              id: bar
+              required property var modelData
+              x: 14 + (modelData.number - 1) * chart.step
+              y: 20
+              width: chart.step
+              height: chart.barsHeight + 24
+
+              Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: baseline.top
+                Repeater {
+                  model: bar.modelData.groups
+
+                  Rectangle {
+                    required property var modelData
+                    width: Math.max(3, chart.step - 3)
+                    height: modelData.items.length * chart.barsHeight / plugin.report.most
+                    color: modelData.color || Theme.secondaryTextColor
+                  }
+                }
+              }
+              Rectangle {
+                id: baseline
+                y: chart.barsHeight
+                width: parent.width
+                height: 1
+                color: Theme.controlBorderColor
+              }
+              PlainText {
+                anchors.top: baseline.bottom
+                anchors.topMargin: 3
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: bar.modelData.number === 1 || bar.modelData.number % 5 === 0
+                text: bar.modelData.number
+                opacity: 0.7
+                font.pixelSize: 12
+              }
+            }
+          }
+          MouseArea {
+            anchors.fill: parent
+            onClicked: mouse => {
+              const touched = (mouse.x - 14) / chart.step + 0.5;
+              const near = plugin.report.days.filter(item => item.total > 0).sort((a, b) => Math.abs(a.number - touched) - Math.abs(b.number - touched))[0];
+              if (near && Math.abs(near.number - touched) <= 2) {
+                plugin.showReport(new Date(plugin.day.getFullYear(), plugin.day.getMonth(), near.number), false);
+              }
+            }
+          }
+        }
+
+        Repeater {
+          model: plugin.report.total > 0 ? plugin.report.groups : []
+
+          Item {
+            id: statusRow
+            required property var modelData
+            width: parent ? parent.width : 0
+            height: 38
+
+            Rectangle {
+              id: dot
+              anchors.left: parent.left
+              anchors.leftMargin: 14
+              anchors.verticalCenter: parent.verticalCenter
+              width: 14
+              height: 14
+              radius: 7
+              color: statusRow.modelData.color || Theme.secondaryTextColor
+            }
+            PlainText {
+              anchors.left: dot.right
+              anchors.leftMargin: 12
+              anchors.verticalCenter: parent.verticalCenter
+              text: statusRow.modelData.label
+            }
+            PlainText {
+              anchors.right: parent.right
+              anchors.rightMargin: 14
+              anchors.verticalCenter: parent.verticalCenter
+              text: statusRow.modelData.items.length
+              font.pixelSize: 18
+              font.bold: true
+            }
+          }
+        }
+
+        PlainText {
+          width: parent.width
+          visible: plugin.report.todo >= 0
+          text: "Reste à faire : " + plugin.report.todo
+          leftPadding: 14
+          opacity: 0.7
+          height: 34
+          verticalAlignment: Text.AlignVCenter
+        }
+
+        GreenButton {
+          objectName: "bornageFlowCopyReport"
+          width: parent.width
+          height: 44
+          visible: plugin.report.total > 0
+          text: plugin.monthly ? "Copier le bilan du mois" : "Copier le rapport"
+          onClicked: {
+            platformUtilities.copyTextToClipboard(plugin.reportText());
+            reportSheet.close();
+            plugin.win.displayToast((plugin.monthly ? "Bilan copié" : "Rapport copié") + " : collez-le dans votre message");
+          }
         }
       }
     }
