@@ -6,6 +6,7 @@ Lancer depuis la racine du dépôt, avec le Python de QGIS :
 Sous Windows : « OSGeo4W Shell », puis  python-qgis -m unittest discover -s tests -v
 """
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -14,7 +15,9 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from qgis.core import NULL, QgsApplication, QgsFeature, QgsFeatureRequest, QgsGeometry, QgsProject  # noqa: E402
+from qgis.core import (  # noqa: E402
+    NULL, QgsApplication, QgsFeature, QgsFeatureRequest, QgsGeometry, QgsPointXY, QgsProject,
+)
 
 APP = QgsApplication([], True)
 APP.initQgis()
@@ -99,6 +102,102 @@ class Workflow(unittest.TestCase):
         self.assertGreater(rec.with_dxf, 0)
         self.assertEqual(set(rec.by_layer), {"CLOTURE", "OUED", "PUITS", "SENTIER"})
 
+    def test_5b_dxf_doublons(self):
+        """Ancien plan collé sous le nouveau : chaque entité compte une seule fois."""
+        def line(wkt):
+            return QgsGeometry.fromWkt(f"LINESTRING({wkt})")
+
+        puits = line("0 0, 1 0, 1 1, 0 1, 0 0")
+        items = [(puits, "PUITS"), (puits, "PUITS"),
+                 (line("1 1, 1 0, 0 0, 0 1, 1 1"), "PUITS"),            # dessiné dans l'autre sens
+                 (line("0.02 0, 1.02 0, 1.02 1, 0.02 1, 0.02 0"), "PUITS"),      # décalé de 2 cm
+                 (puits, "puits"),                                      # PUITS et puits : même layer
+                 (puits, "BASSIN"),                                     # autre layer : gardé
+                 (line("0 5, 50 5"), "MUR"), (line("0 5.3, 50 5.3"), "MUR"),     # mur double : deux objets
+                 (line("0 5, 25 5, 50 5"), "MUR"),                      # sommet en plus, même tracé
+                 (line("0 5, 25 5"), "MUR")]                            # une moitié seulement : gardée
+        self.assertEqual(dxf.split_duplicates(items), ([0, 5, 6, 7, 9], {"PUITS": 3, "puits": 1, "MUR": 1}))
+
+        with open(os.path.join(self.m1, "plan.dxf"), encoding="utf-8") as fh:
+            head, body, tail = re.match(r"(.*?ENTITIES\n)(.*?)( *0\nENDSEC.*)", fh.read(), re.S).groups()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            res = []
+            for n in (1, 2):
+                path = os.path.join(folder, f"plan{n}.dxf")
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(head + body * n + tail)
+                res.append(dxf.import_lines(path))
+            self.assertEqual(res[1].n_lines, res[0].n_lines)
+            self.assertEqual((res[0].duplicates, sum(res[1].duplicates.values())), ({}, res[0].n_lines))
+            values = [dxf.detect(self.parcelles, r.layer).values for r in res]
+            self.assertEqual(values[0], values[1])
+
+    def test_5c_dxf_objets(self):
+        """Un puits, un poteau ou un sentier compte 1, quel que soit le nombre de traits."""
+        def circle(x, y, r):
+            return QgsGeometry.fromPolylineXY(QgsGeometry.fromPointXY(QgsPointXY(x, y)).buffer(r, 12).asPolygon()[0])
+
+        def line(wkt):
+            return QgsGeometry.fromWkt(f"LINESTRING({wkt})")
+
+        def count(*items):
+            return len(set(dxf.group_objects(list(items))))
+
+        well, dash = circle(0, 0, 3), line("-0.4 0, 0.4 0")
+        self.assertGreater(well.distance(dash), dxf.SYMBOL_GAP)                 # le trait ne touche pas le cercle
+        self.assertEqual(count((well, "PUIT"), (dash, "PUIT")), 1)
+        self.assertEqual(count((dash, "puits"), (well, "puits")), 1)            # ordre du dessin sans effet
+        self.assertEqual(count((well, "PUIT"), (line("0 0, 9 0"), "PUIT")), 1)  # trait qui sort du cercle
+        self.assertEqual(count((well, "PUIT"), (circle(0, 0, 1), "PUIT")), 1)   # deux cercles, même centre
+        self.assertEqual(count((well, "PUIT"), (circle(8, 0, 3), "PUIT")), 2)   # deux puits à 2 m l'un de l'autre
+        self.assertEqual(count((well, "PUIT"), (dash, "BASSIN")), 2)
+
+        def pole(d):
+            return [(line(f"{-d} {-d}, {d} {-d}, {d} {d}, {-d} {d}, {-d} {-d}"), "PE"),
+                    (line(f"{-d} {-d}, {d} {d}"), "PE"), (line(f"{-d} {d}, {d} {-d}"), "PE")]
+
+        self.assertEqual(count(*pole(0.36)), 1)
+        self.assertEqual(count(*pole(0.36), *pole(0.72)), 1)                    # deux tailles, même endroit
+
+        left, right = line("0 0, 100 0"), line("0 1.5, 100 1.5")
+        self.assertEqual(count((left, "SENTIER"), (right, "SENTIER")), 1)
+        self.assertEqual(count((left, "SENTIER"), (line("0 1.5, 40 1.5"), "SENTIER"),
+                               (line("40 1.5, 100 1.5"), "SENTIER")), 1)        # un bord en deux morceaux
+        self.assertEqual(count((left, "SENTIER"), (line("50 -40, 50 40"), "SENTIER")), 2)       # croisement
+        self.assertEqual(count((left, "SENTIER"), (line("0 9, 100 9"), "SENTIER")), 2)          # deux sentiers
+        self.assertEqual(count((left, "LEBT"), (right, "LEBT")), 2)             # deux lignes électriques
+
+    def test_5d_dxf_troncons(self):
+        """Ligne levée en partie, puis complétée : seule la ligne complète compte."""
+        def line(wkt, name="LEBT"):
+            return QgsGeometry.fromWkt(f"LINESTRING({wkt})"), name
+
+        full, part = line("0 0, 40 0, 100 30"), line("0 0, 40 0")
+        self.assertEqual(dxf.old_parts([full, part]), {1})
+        self.assertEqual(dxf.old_parts([part, full]), {0})
+        self.assertEqual(dxf.old_parts([full, line("0 0, 38 0, 41 1.5")]), {1})             # bout redessiné à côté
+        self.assertEqual(dxf.old_parts([full, line("0 0, 40 0", "LEMT")]), set())           # autre layer
+        self.assertEqual(dxf.old_parts([full, line("40 0, 40 -30")]), set())                # branche
+        self.assertEqual(dxf.old_parts([full, line("0 3, 40 3")]), set())                   # autre ligne, à 3 m
+
+        def count(area, *items):
+            items = list(items)
+            return dxf.count_objects(QgsGeometry.fromWkt(f"POLYGON(({area}))"), list(range(len(items))), items,
+                                     dxf.group_objects(items))["LEBT"]
+
+        # tronc commun jusqu'à x = 40, puis deux lignes différentes
+        up, down = line("0 0, 40 0, 100 60"), line("0 0, 40 0, 100 -60")
+        self.assertEqual(dxf.old_parts([up, down]), set())
+        self.assertEqual(count("10 -9, 30 -9, 30 9, 10 9, 10 -9", up, down), 1)             # tronc commun
+        self.assertEqual(count("60 -90, 90 -90, 90 90, 60 90, 60 -90", up, down), 2)        # après la séparation
+        self.assertEqual(count("10 -9, 30 -9, 30 9, 10 9, 10 -9", up, line("20 -50, 20 50")), 2)        # croisement
+        # réseau : une branche posée sur la ligne compte avec elle, si le raccord est dans la parcelle
+        branch = line("20 0.4, 20 50")
+        self.assertEqual(count("10 -9, 30 -9, 30 9, 10 9, 10 -9", up, branch), 1)
+        others = line("20 -40, 20 0"), line("30 0, 35 -20")
+        self.assertEqual(count("0 -9, 38 -9, 38 9, 0 9, 0 -9", up, branch, *others), 1)
+        self.assertEqual(count("10 20, 90 20, 90 45, 10 45, 10 20", up, branch), 2)         # raccord hors parcelle
+
     def test_6_details(self):
         self.assertTrue(details.setup(self.m1).created)
         self.assertFalse(details.setup(self.m1).created)        # rechargé, jamais écrasé
@@ -134,6 +233,11 @@ class Workflow(unittest.TestCase):
             code = fh.read()
         self.assertNotIn("@CONFIG@", code)
         self.assertIn('"dateField": "Date_Bornage"', code)      # bouton « Bilan »
+        self.assertIn("bornageFlowKeypad", code)
+        self.assertRegex(os.path.basename(res.zip_path), r"^SZ1_QField_\d{4}-\d\d-\d\d_\d\dh\d\d\.zip$")
+        for name in ("SZ1_QField.zip", os.path.basename(res.zip_path)):     # ancien et nouveau noms : jamais inclus
+            open(os.path.join(self.m1, name), "ab").close()
+        self.assertFalse([n for n in qfield.folder_files(self.m1) if n.endswith(".zip")])
 
     def test_9a_livraison_suivante(self):
         self.saisir("2001", Statut_Bornage="Positif", Observation_Bornage="RAS")
@@ -232,6 +336,7 @@ class Workflow(unittest.TestCase):
         # les nouvelles parcelles du mois 2, sans résultat, ne donnent pas d'alerte
         self.assertEqual(dxf.detect(self.parcelles, plan).changes, [])
         added = []
+        self.assertTrue(dxf.repeats_parcels("limt") and not dxf.repeats_parcels("PUITS"))
         for t in ("2001", "2010"):
             x, y = self.row(t).geometry().centroid().asPoint()
             f = QgsFeature(plan.fields())

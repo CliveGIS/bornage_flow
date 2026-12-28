@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """Étape 5 : plan parcellaire DXF (lignes seules), suppression de layers, chevauchements."""
+import json
+import math
 import os
+import unicodedata
 from collections import Counter
 
 from qgis.core import (
-    QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeature, QgsGeometry, QgsProject,
+    QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeature, QgsGeometry, QgsPointXY, QgsProject,
     QgsSpatialIndex, QgsVectorLayer,
 )
 
@@ -18,14 +21,31 @@ from .progress import chunks, track
 from .qfield import layer_file
 
 NO_LAYER = "(sans layer)"
+PARCEL_LAYERS = ("PLLE", "LIMT")
+# Dessinés par leurs deux bords : largeur maximale en mètres. Deux bords = un seul objet.
+TWO_EDGES = {"SENTIER": 5, "CHEMIN": 10, "PISTE": 12, "ROUTE": 20, "SAGUIA": 3, "SEGUIA": 3, "CANAL": 10, "OUED": 20}
+# Petits symboles faits de plusieurs traits (cercle et trait au centre, carré et diagonales, deux tailles…)
+SYMBOLS = ("PUIT", "FORAGE", "SOURCE", "POTEAU", "PYLONE")          # début du nom du layer
+SYMBOL_NAMES = ("PE", "AIN")                                        # nom exact
+SYMBOL_SIZE = 20            # mètres : au-delà, ce n'est plus un symbole
+SYMBOL_GAP = 1              # mètres entre deux morceaux d'un même symbole
+OLD_GAP = 2                 # mètres : bout d'un ancien tronçon redessiné un peu à côté de la ligne complète
+LINE_GAP = 1                # mètres : deux tracés de la même ligne à l'intérieur d'une parcelle
+COUNT_KEY = "bornageflow/consistance_par_objet"
+NETWORKS = ("LEBT", "LEMT", "LEHT")       # lignes électriques : raccordées dans la parcelle, elles comptent 1
+OLD_KEY = "bornageflow/anciens_troncons"               # tronçons retirés à l'import, pour comparer les comptages
+COUNT_VERSION = "3"         # à augmenter quand la façon de compter change : évite de fausses alertes
+SAME_PLACE = 0.05           # mètres : deux copies superposées ; un mur double est à 0,20 m
 
 
 class DxfImport(object):
-    def __init__(self, layer, gpkg_path, n_lines, n_ignored):
+    def __init__(self, layer, gpkg_path, n_lines, n_ignored, duplicates, replaced):
         self.layer = layer
         self.gpkg_path = gpkg_path
         self.n_lines = n_lines
         self.n_ignored = n_ignored      # points, textes, surfaces… non conservés
+        self.duplicates = duplicates    # {layer: nombre d'entités superposées retirées}
+        self.replaced = replaced        # {layer: nombre d'anciens tronçons remplacés par la ligne complète}
 
 
 class ConsRecap(object):
@@ -34,7 +54,9 @@ class ConsRecap(object):
         self.with_dxf = 0
         self.without_dxf = 0
         self.by_layer = {}              # layer -> nombre de parcelles concernées
+        self.duplicates = {}            # {layer: nombre d'entités superposées, comptées une seule fois}
         self.values = {}                # identifiant -> nouvelle consistance ('' si aucune entité)
+        self.recounted = 0              # parcelles positives ou négatives : même contenu, compté par objet
         self.changes = []               # [ConsChange] : parcelles positives ou négatives dont la consistance change
         self.backup = ""
 
@@ -69,6 +91,224 @@ def _name(v):
 def format_consistance(counts):
     """{'PUITS': 3, 'SENTIER': 4} -> '3 PUITS + 4 SENTIER' (ordre alphabétique)."""
     return " + ".join(f"{n} {name}" for name, n in sorted(counts.items(), key=lambda kv: kv[0].casefold()))
+
+
+def repeats_parcels(name):
+    """Layer qui répète les limites des parcelles, déjà données par le DAT : à supprimer."""
+    return name.strip().upper() in PARCEL_LAYERS
+
+
+def _same_line(a, b):
+    """Même tracé, à SAME_PLACE près, quel que soit le sens du dessin ou le nombre de sommets."""
+    ra, rb = a.boundingBox(), b.boundingBox()
+    if max(abs(ra.xMinimum() - rb.xMinimum()), abs(ra.yMinimum() - rb.yMinimum()),
+           abs(ra.xMaximum() - rb.xMaximum()), abs(ra.yMaximum() - rb.yMaximum())) > SAME_PLACE:
+        return False
+    if abs(a.length() - b.length()) > max(4 * SAME_PLACE, 0.01 * a.length()):
+        return False
+    gaps = a.hausdorffDistanceDensify(b, 0.25), b.hausdorffDistanceDensify(a, 0.25)
+    return all(0 <= gap <= SAME_PLACE for gap in gaps)       # -1 : calcul impossible
+
+
+def split_duplicates(items):
+    """items : [(géométrie, layer)]. Retourne (positions à garder, {layer: doublons}).
+
+    Doublon : même layer (PUIT = puit) et même tracé qu'une entité déjà gardée (ancien plan collé sous le nouveau)."""
+    index, kept, found = QgsSpatialIndex(), [], Counter()
+    for i, (geom, name) in enumerate(track(items, "Recherche des doublons", len(items))):
+        box = geom.boundingBox()
+        box.grow(SAME_PLACE)
+        near = [items[j] for j in index.intersects(box)]
+        if any(n.casefold() == name.casefold() and _same_line(g, geom) for g, n in near):
+            found[name] += 1
+            continue
+        entry = QgsFeature(i)
+        entry.setGeometry(geom)
+        index.addFeature(entry)
+        kept.append(i)
+    return kept, dict(found)
+
+
+def _share(geom, other, gap):
+    """Part de `geom` (0 à 1) qui suit `other`, à `gap` mètres près."""
+    if geom.distance(other) > gap:
+        return 0.0
+    length = geom.length()
+    return geom.intersection(other.buffer(gap, 8)).length() / length if length > SAME_PLACE else 1.0
+
+
+def old_parts(items):
+    """Positions des anciens tronçons : une ligne plus longue du même layer refait tout leur tracé.
+
+    Exemple : 5 m de ligne électrique levés d'abord, puis la ligne complète de 10 m. Seule la complète compte."""
+    index, found = QgsSpatialIndex(), set()
+    for i, (geom, name) in enumerate(items):
+        entry = QgsFeature(i)
+        entry.setGeometry(geom)
+        index.addFeature(entry)
+    for i, (geom, name) in enumerate(track(items, "Recherche des anciens tronçons", len(items))):
+        if _is_symbol_layer(name) or _line(geom).isClosed():
+            continue
+        length = geom.length()
+        for j in index.intersects(geom.boundingBox()):
+            other, other_name = items[j]
+            if (other_name.casefold() == name.casefold() and other.length() > length and not _line(other).isClosed()
+                    and _share(geom, other, SAME_PLACE) >= 0.8 and _share(geom, other, OLD_GAP) >= 0.98):
+                found.add(i)
+                break
+    return found
+
+
+# ------------------------------------------------------------------ objets
+def _plain(name):
+    text = unicodedata.normalize("NFKD", name)
+    return "".join(c for c in text if not unicodedata.combining(c)).strip().upper()
+
+
+def _path_width(name):
+    """Largeur maximale si ce layer est dessiné par ses deux bords, sinon 0."""
+    plain = _plain(name)
+    return next((width for word, width in TWO_EDGES.items() if word in plain), 0)
+
+
+def _is_symbol_layer(name):
+    plain = _plain(name)
+    return plain in SYMBOL_NAMES or plain.startswith(SYMBOLS)
+
+
+def _is_edge_pair(a, b, width):
+    """Deux bords du même chemin : le plus court suit l'autre sur l'essentiel de sa longueur."""
+    if a.distance(b) > width:
+        return False
+    short, other = (a, b) if a.length() <= b.length() else (b, a)
+    n = 20
+    near = sum(short.interpolate(short.length() * (i + 0.5) / n).distance(other) <= width for i in range(n))
+    return near >= 0.6 * n
+
+
+def _line(geom):
+    part = geom.constGet()
+    return part.geometryN(0) if geom.isMultipart() else part
+
+
+def _diagonal(geom):
+    box = geom.boundingBox()
+    return math.hypot(box.width(), box.height())
+
+
+def _filled(geom):
+    """Un contour fermé devient une surface : un trait au centre d'un cercle est alors « dedans »."""
+    line = _line(geom)
+    if not line.isClosed() or line.numPoints() < 4:
+        return geom
+    return QgsGeometry.fromPolygonXY([[QgsPointXY(p) for p in line.points()]])
+
+
+def _is_same_symbol(a, b):
+    """Deux morceaux du même puits ou poteau : ils se touchent ou l'un est dans l'autre, à SYMBOL_GAP près."""
+    return max(_diagonal(a), _diagonal(b)) <= SYMBOL_SIZE and _filled(a).distance(_filled(b)) <= SYMBOL_GAP
+
+
+def _is_double_outline(a, b):
+    """Même objet au contour double (mur intérieur et extérieur) : même centre, contours voisins."""
+    if not (_line(a).isClosed() and _line(b).isClosed()) or a.distance(b) > 0.5:
+        return False
+    return a.boundingBox().center().distance(b.boundingBox().center()) <= 0.05 * max(_diagonal(a), _diagonal(b))
+
+
+def group_objects(items):
+    """items : [(géométrie, layer)]. Retourne le numéro d'objet de chaque entité."""
+    parent = list(range(len(items)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    index = QgsSpatialIndex()
+    for i, (geom, name) in enumerate(track(items, "Regroupement des objets", len(items))):
+        width, key = _path_width(name), name.casefold()
+        if width:
+            def same(a, b, width=width):
+                return _is_edge_pair(a, b, width)
+        else:
+            same = _is_same_symbol if _is_symbol_layer(name) else _is_double_outline
+        box = geom.boundingBox()
+        box.grow(width or SYMBOL_GAP)
+        for j in index.intersects(box):
+            other, other_name = items[j]
+            if other_name.casefold() != key or root(i) == root(j):
+                continue
+            if same(geom, other):
+                parent[root(i)] = root(j)
+        entry = QgsFeature(i)
+        entry.setGeometry(geom)
+        index.addFeature(entry)
+    return [root(i) for i in range(len(items))]
+
+
+def _same_stretch(a, b, gap):
+    """Deux lignes ont un vrai tronçon commun : ni un croisement, ni une jonction."""
+    short, other = (a, b) if a.length() <= b.length() else (b, a)
+    common = _share(short, other, gap) * short.length()
+    return common >= min(0.9 * short.length(), max(5, 4 * gap))
+
+
+def _is_joined(ends_of, other, area):
+    """Un bout de la première ligne est posé sur l'autre, dans la parcelle : raccord ou branche, pas un croisement."""
+    for geom in ends_of:
+        line = _line(geom)
+        for end in (line.startPoint(), line.endPoint()):
+            point = QgsGeometry.fromPointXY(QgsPointXY(end))
+            if point.distance(area) <= LINE_GAP and any(point.distance(g) <= LINE_GAP for g in other):
+                return True
+    return False
+
+
+def _count_networks(lines, area):
+    """Nombre de réseaux séparés parmi des lignes électriques, chacune étant une liste de géométries."""
+    networks = []
+    for line in lines:
+        linked = [n for n in networks if any(_is_joined(line, o, area) or _is_joined(o, line, area) for o in n)]
+        networks = [n for n in networks if n not in linked] + [[line] + [o for n in linked for o in n]]
+    return len(networks)
+
+
+def count_objects(area, ids, items, objects, networks=True):
+    """{layer: nombre d'objets} dans la surface `area`.
+
+    Deux lignes confondues dans la parcelle comptent 1, même si elles se séparent plus loin.
+    networks : les lignes électriques raccordées entre elles comptent 1 aussi."""
+    parts = {}
+    for i in ids:
+        parts.setdefault(objects[i], []).append(i)
+    counts, lines = Counter(), {}
+    for members in parts.values():
+        name = items[members[0]][1]
+        if len(ids) == 1 or _is_symbol_layer(name) or any(_line(items[i][0]).isClosed() for i in members):
+            counts[name] += 1
+        else:
+            lines.setdefault(name.casefold(), []).append(members)
+    for groups in lines.values():
+        name = items[groups[0][0]][1]
+        if len(groups) == 1:
+            counts[name] += 1
+            continue
+        gap = _path_width(name) or LINE_GAP
+        clipped = [([items[i][0] for i in members],
+                    QgsGeometry.unaryUnion([items[i][0].intersection(area) for i in members])) for members in groups]
+        seen = []
+        for full, inside in sorted(clipped, key=lambda c: -c[1].length()):
+            if any(_share(inside, other, gap) >= 0.9 and any(_same_stretch(a, b, gap) for a in full for b in others)
+                   for others, other in seen):
+                continue
+            seen.append((full, inside))
+        if networks and _plain(name).startswith(NETWORKS):
+            counts[name] += _count_networks([full for full, _inside in seen], area)
+        else:
+            counts[name] += len(seen)
+    return counts
 
 
 def layer_field(layer):
@@ -134,6 +374,13 @@ def import_lines(dxf_path):
         feats.append(nf)
     if not feats:
         raise LayerError("Aucune ligne trouvée dans ce DXF.")
+    fld = layer_field(mem)
+    kept, duplicates = split_duplicates([(f.geometry(), _name(f[fld])) for f in feats])
+    feats = [feats[i] for i in kept]
+    items = [(f.geometry(), _name(f[fld])) for f in feats]
+    old = old_parts(items)
+    replaced = dict(Counter(items[i][1] for i in old))
+    feats = [f for i, f in enumerate(feats) if i not in old]
     for part in chunks(feats, "Préparation des lignes"):
         pr.addFeatures(part)
 
@@ -143,7 +390,8 @@ def import_lines(dxf_path):
     layer = QgsVectorLayer(f"{gpkg}|layername=lignes", DXF_NAME, "ogr")
     if not layer.isValid():
         raise LayerError("Le GeoPackage des lignes a été écrit mais n'a pas pu être chargé.")
-    return DxfImport(layer, gpkg, len(feats), ignored)
+    layer.setCustomProperty(OLD_KEY, json.dumps([[items[i][1], items[i][0].asWkt(3)] for i in sorted(old)]))
+    return DxfImport(layer, gpkg, len(feats), ignored, duplicates, replaced)
 
 
 def layer_counts(layer):
@@ -173,7 +421,9 @@ def delete_layers(layer, names):
 
 
 def detect(parcelles, dxf):
-    """Compte, par parcelle et par Layer, les entités DXF qui l'intersectent, sans rien écrire : voir apply()."""
+    """Compte, par parcelle et par Layer, les objets du DXF qui la touchent, sans rien écrire : voir apply().
+
+    Un objet compte une fois, même dessiné en plusieurs entités et même si la parcelle n'en touche qu'un bord."""
     _check(parcelles)
     fld = layer_field(dxf)
 
@@ -181,7 +431,7 @@ def detect(parcelles, dxf):
     if dxf.crs().isValid() and parcelles.crs().isValid() and dxf.crs() != parcelles.crs():
         tr = QgsCoordinateTransform(dxf.crs(), parcelles.crs(), QgsProject.instance().transformContext())
 
-    index, geoms = QgsSpatialIndex(), {}
+    items = []
     for f in track(dxf.getFeatures(), "Lecture des lignes", dxf.featureCount()):
         g = f.geometry()
         if g.isNull() or g.isEmpty():
@@ -189,36 +439,55 @@ def detect(parcelles, dxf):
         if tr is not None:
             g = QgsGeometry(g)
             g.transform(tr)
-        nf = QgsFeature(f.id())
-        nf.setGeometry(g)
-        index.addFeature(nf)
-        geoms[f.id()] = (g, _name(f[fld]))
+        items.append((g, _name(f[fld])))
+    names = {name for _g, name in items}
+    for name, wkt in json.loads(dxf.customProperty(OLD_KEY, "") or "[]"):
+        if name in names:               # reconnu ci-dessous comme ancien tronçon : jamais compté
+            items.append((QgsGeometry.fromWkt(wkt), name))
+    kept, duplicates = split_duplicates(items)      # utile pour une couche importée par une ancienne version
+    objects = dict(zip(kept, group_objects([items[i] for i in kept])))
+    old = {kept[k] for k in old_parts([items[i] for i in kept])}
+    index = QgsSpatialIndex()
+    for i, (g, _layer) in enumerate(items):
+        entry = QgsFeature(i)
+        entry.setGeometry(g)
+        index.addFeature(entry)
 
     titref, statut, consistance = (getter(parcelles, n) for n in (F_TITREF, F_STATUT, F_DXF))
+    same_count = parcelles.customProperty(COUNT_KEY, "") == COUNT_VERSION
     rec, first = ConsRecap(), True
+    rec.duplicates = duplicates
     for p in track(parcelles.getFeatures(), "Recherche dans chaque parcelle", parcelles.featureCount()):
         rec.n_parcelles += 1
-        pg, counts = p.geometry(), {}
+        pg, hits = p.geometry(), []
         if not pg.isNull() and not pg.isEmpty():
             engine = QgsGeometry.createGeometryEngine(pg.constGet())
             engine.prepareGeometry()
-            for fid in index.intersects(pg.boundingBox()):
-                g, name = geoms[fid]
-                if engine.intersects(g.constGet()):
-                    counts[name] = counts.get(name, 0) + 1
+            hits = [i for i in index.intersects(pg.boundingBox()) if engine.intersects(items[i][0].constGet())]
+        single = sorted(i for i in hits if i in objects)
+        current = [i for i in single if i not in old]
+        counts = count_objects(pg, current, items, objects)
         if counts:
             rec.with_dxf += 1
             for name in counts:
                 rec.by_layer[name] = rec.by_layer.get(name, 0) + 1
         else:
             rec.without_dxf += 1
-        old, new = consistance(p), format_consistance(counts)
+        before, new = consistance(p), format_consistance(counts)
         rec.values[p.id()] = new
-        first = first and not old
-        if old != new and statut(p) in LOCKED:
-            rec.changes.append(ConsChange(p.id(), titref(p), statut(p), old, new))
+        first = first and not before
+        if before.casefold() == new.casefold() or statut(p) not in LOCKED:     # PUIT devenu puit : rien de nouveau
+            continue
+        # Valeur écrite par une version précédente (« 3 PE » pour un poteau) : même contenu, seul le comptage change
+        by_entity = [format_consistance(Counter(items[i][1] for i in ids)).casefold() for ids in (single, hits)]
+        by_entity.append(format_consistance(Counter({objects[i]: items[i][1] for i in single}.values())).casefold())
+        by_entity.append(format_consistance(count_objects(pg, current, items, objects, networks=False)).casefold())
+        if not same_count and before.casefold() in by_entity:
+            rec.recounted += 1
+        else:
+            rec.changes.append(ConsChange(p.id(), titref(p), statut(p), before, new))
     if first:                           # première détection du projet : rien à comparer
-        rec.changes = []
+        rec.changes, rec.recounted = [], 0
     rec.changes.sort(key=lambda c: (len(c.titref), c.titref))
     return rec
 
@@ -228,8 +497,9 @@ def apply(parcelles, rec, keep=False):
 
     Sinon une copie de sécurité garde la trace de ce que valaient ces parcelles."""
     path = layer_file(parcelles)
-    if rec.changes and not keep and path:
+    if (rec.recounted or rec.changes and not keep) and path:
         rec.backup = backup(path)
     (fidx,) = _ensure_fields(parcelles, [F_DXF])
     kept = {c.fid for c in rec.changes} if keep else set()
     _write(parcelles, {fid: {fidx: text or NULL} for fid, text in rec.values.items() if fid not in kept})
+    parcelles.setCustomProperty(COUNT_KEY, COUNT_VERSION)

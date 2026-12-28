@@ -100,7 +100,8 @@ class QFieldStep(StepBase):
         html += small("Formulaire : Statut, Observation, Téléphone, bouton Apple Maps, titref, Date, "
                       "puis les autres champs.")
         if res.search_button:
-            html += small("Dans QField : bouton « N° » pour chercher une parcelle, « Bilan » pour le jour et le mois.")
+            html += small("Dans QField : bouton « N° » pour chercher une parcelle, « Bilan » pour le jour et le mois. "
+                          "La date de l'export s'y affiche.")
         if res.tel_created:
             html += small("Aucun champ téléphone trouvé : « Téléphone » (vide) a été ajouté aux Parcelles.")
         return html + notes_html(res.warnings)

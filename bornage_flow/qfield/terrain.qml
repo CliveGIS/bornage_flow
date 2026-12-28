@@ -11,6 +11,7 @@ Item {
   readonly property var config: (@CONFIG@)
   readonly property var win: iface.mainWindow()
   readonly property int maxRows: 6
+  readonly property string exportName: config.project + ", export du " + config.exported
   readonly property color onMainColor: "#1A1A1A"      // lisible sur le vert de QField, en clair comme en sombre
   property var matches: []
   property string message: ""
@@ -147,6 +148,13 @@ Item {
     found.sort(compareNumbers);
     matches = found.slice(0, maxRows);
     message = found.length === 0 ? "Aucune parcelle « " + typed + " »." : found.length > maxRows ? "Continuez à taper pour préciser." : "";
+  }
+
+  // Touche du pavé numérique : un chiffre, "C" (tout effacer) ou "←" (effacer un chiffre)
+  function typeKey(key) {
+    const old = searchField.selectedText !== "" ? "" : searchField.text;       // sélectionné : la saisie remplace
+    searchField.text = key === "C" ? "" : key === "←" ? old.slice(0, -1) : old + key;
+    typing.restart();
   }
 
   function show(match, openForm) {
@@ -312,120 +320,277 @@ Item {
     onClicked: popup.open()
   }
 
+  component Key: Rectangle {
+    id: key
+    property alias text: keyText.text
+    property bool down: false
+    radius: 8
+    color: down ? Theme.mainColor : Theme.controlBackgroundColor
+    border.color: Theme.controlBorderColor
+    border.width: 1
+
+    PlainText {
+      id: keyText
+      anchors.centerIn: parent
+      color: key.down ? plugin.onMainColor : Theme.mainTextColor
+      font.pixelSize: 24
+    }
+    // Réagit dès l'appui, même si le doigt précédent n'est pas encore levé
+    MultiPointTouchArea {
+      anchors.fill: parent
+      maximumTouchPoints: 1
+      onPressed: {
+        key.down = true;
+        plugin.typeKey(key.text);
+      }
+      onReleased: key.down = false
+      onCanceled: key.down = false
+    }
+  }
+
+  // Occupe l'écran : la recherche en haut, le pavé numérique en bas (à droite si le téléphone est couché).
+  // Le pavé est dessiné ici : le clavier du téléphone n'affiche pas toujours les chiffres seuls.
   Sheet {
     id: popup
     objectName: "bornageFlowSearchPopup"
+    property bool digits: true          // pavé numérique ; false : clavier du téléphone, pour un titref avec une lettre
+    readonly property bool sideBySide: digits && parent.width > parent.height
+    width: Math.min(parent.width - 24, sideBySide ? 760 : 420)
+    height: parent.height - y - 12 - (plugin.win.sceneBottomMargin ?? 24)
+    padding: 0
+    focus: true
+    background: Item {}
 
-    onOpened: {
+    onOpened: startTyping(true)
+
+    function startTyping(withDigits) {
+      digits = withDigits;
       searchField.selectAll();
-      searchField.forceActiveFocus();
-      Qt.inputMethod.show();
+      if (digits) {
+        Qt.inputMethod.hide();
+        searchArea.forceActiveFocus();
+      } else {
+        searchField.forceActiveFocus();
+        Qt.inputMethod.show();
+      }
     }
 
-    contentItem: Column {
-      spacing: 8
+    contentItem: Item {
+      id: searchArea
 
-      TextField {
-        id: searchField
-        objectName: "bornageFlowSearchField"
-        width: parent.width
-        height: 52
-        leftPadding: 14
-        rightPadding: 14
-        color: Theme.mainTextColor
-        selectionColor: Theme.mainColor
-        selectedTextColor: plugin.onMainColor
-        font.pixelSize: 20
-        verticalAlignment: TextInput.AlignVCenter
-        inputMethodHints: plugin.config.digits ? Qt.ImhDigitsOnly : Qt.ImhNoPredictiveText
-        background: Rectangle {
-          color: Theme.controlBackgroundColor
-          radius: 6
-          border.width: searchField.activeFocus ? 2 : 1
-          border.color: searchField.activeFocus ? Theme.mainColor : Theme.controlBorderColor
+      // Clavier physique (tablette, ordinateur)
+      Keys.enabled: popup.digits
+      Keys.onPressed: event => {
+        if (/^[0-9]$/.test(event.text)) {
+          plugin.typeKey(event.text);
+        } else if (event.key === Qt.Key_Backspace) {
+          plugin.typeKey("←");
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          plugin.accept();
+        } else {
+          return;
         }
-        onTextEdited: typing.restart()
-        onAccepted: plugin.accept()
+        event.accepted = true;
+      }
 
-        // Remplace placeholderText : le style Material de QField le fait remonter sur la bordure pendant la saisie
-        Text {
-          objectName: "bornageFlowSearchHint"
-          anchors.left: parent.left
-          anchors.leftMargin: searchField.leftPadding
-          anchors.verticalCenter: parent.verticalCenter
-          visible: searchField.text === "" && searchField.preeditText === ""
-          text: "Numéro de parcelle"
-          color: Theme.secondaryTextColor
-          font.pixelSize: 18
+      MouseArea {
+        anchors.fill: parent
+        onClicked: popup.close()
+      }
+
+      Rectangle {
+        id: keypad
+        objectName: "bornageFlowKeypad"
+        readonly property int keyHeight: Math.min(54, (parent.height - 42) / 4)
+        visible: popup.digits
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: popup.sideBySide ? Math.min(300, parent.width / 2 - 6) : parent.width
+        height: 4 * keyHeight + 42
+        radius: 10
+        color: Theme.mainBackgroundColor
+        border.color: Theme.controlBorderColor
+        border.width: 1
+
+        MouseArea {
+          anchors.fill: parent
+        }
+        Grid {
+          id: keys
+          anchors.fill: parent
+          anchors.margins: 12
+          columns: 3
+          spacing: 6
+          Repeater {
+            model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "←"]
+
+            Key {
+              required property string modelData
+              objectName: "bornageFlowKey" + modelData
+              text: modelData
+              width: (keys.width - 12) / 3
+              height: keypad.keyHeight
+            }
+          }
         }
       }
 
-      Repeater {
-        model: plugin.matches
+      Rectangle {
+        width: popup.sideBySide ? parent.width - keypad.width - 12 : parent.width
+        height: Math.min(searchColumn.implicitHeight + 24, parent.height - (popup.digits && !popup.sideBySide ? keypad.height + 12 : 0))
+        radius: 10
+        color: Theme.mainBackgroundColor
+        border.color: Theme.controlBorderColor
+        border.width: 1
 
-        Item {
-          id: row
-          required property var modelData
-          required property int index
-          objectName: "bornageFlowRow" + index
-          width: parent ? parent.width : 0
-          height: 52
-
-          Rectangle {
-            anchors.fill: parent
-            radius: 6
-            color: rowArea.pressed ? Theme.controlBorderColor : "transparent"
-          }
+        MouseArea {
+          anchors.fill: parent
+        }
+        Flickable {
+          anchors.fill: parent
+          anchors.margins: 12
+          contentHeight: searchColumn.implicitHeight
+          interactive: contentHeight > height
+          clip: true
 
           Column {
-            anchors.left: parent.left
-            anchors.leftMargin: 14
-            anchors.right: formButton.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
+            id: searchColumn
+            width: parent.width
+            spacing: 8
+
+            TextField {
+              id: searchField
+              objectName: "bornageFlowSearchField"
+              readonly property bool active: activeFocus || popup.digits
+              width: parent.width
+              height: 52
+              leftPadding: 14
+              rightPadding: 14
+              color: Theme.mainTextColor
+              selectionColor: Theme.mainColor
+              selectedTextColor: plugin.onMainColor
+              font.pixelSize: 20
+              verticalAlignment: TextInput.AlignVCenter
+              inputMethodHints: Qt.ImhNoPredictiveText
+              enabled: !popup.digits            // pavé intégré : le clavier du téléphone ne s'ouvre jamais
+              persistentSelection: true
+              background: Rectangle {
+                color: Theme.controlBackgroundColor
+                radius: 6
+                border.width: searchField.active ? 2 : 1
+                border.color: searchField.active ? Theme.mainColor : Theme.controlBorderColor
+              }
+              onTextEdited: typing.restart()
+              onAccepted: plugin.accept()
+
+              Rectangle {
+                visible: popup.digits && searchField.selectedText === ""
+                x: searchField.leftPadding + searchField.contentWidth + 1
+                anchors.verticalCenter: parent.verticalCenter
+                width: 2
+                height: 26
+                color: Theme.mainColor
+              }
+
+              // Remplace placeholderText : le style Material de QField le fait remonter sur la bordure pendant la saisie
+              Text {
+                objectName: "bornageFlowSearchHint"
+                anchors.left: parent.left
+                anchors.leftMargin: searchField.leftPadding
+                anchors.verticalCenter: parent.verticalCenter
+                visible: searchField.text === "" && searchField.preeditText === ""
+                text: "Numéro de parcelle"
+                color: Theme.secondaryTextColor
+                font.pixelSize: 18
+              }
+            }
 
             PlainText {
+              objectName: "bornageFlowKeyboard"
+              visible: !plugin.config.digits
               width: parent.width
-              text: row.modelData.number
-              font.pixelSize: 18
-              font.bold: true
-              elide: Text.ElideRight
+              height: 32
+              leftPadding: 14
+              verticalAlignment: Text.AlignVCenter
+              text: popup.digits ? "Numéro avec une lettre ? Ouvrir le clavier" : "Revenir au pavé numérique"
+              font.pixelSize: 14
+              font.underline: true
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: popup.startTyping(!popup.digits)
+              }
             }
+
+            Repeater {
+              model: plugin.matches
+
+              Item {
+                id: row
+                required property var modelData
+                required property int index
+                objectName: "bornageFlowRow" + index
+                width: parent ? parent.width : 0
+                height: 52
+
+                Rectangle {
+                  anchors.fill: parent
+                  radius: 6
+                  color: rowArea.pressed ? Theme.controlBorderColor : "transparent"
+                }
+
+                Column {
+                  anchors.left: parent.left
+                  anchors.leftMargin: 14
+                  anchors.right: formButton.left
+                  anchors.rightMargin: 8
+                  anchors.verticalCenter: parent.verticalCenter
+
+                  PlainText {
+                    width: parent.width
+                    text: row.modelData.number
+                    font.pixelSize: 18
+                    font.bold: true
+                    elide: Text.ElideRight
+                  }
+                  PlainText {
+                    width: parent.width
+                    visible: text !== ""
+                    text: row.modelData.owner
+                    opacity: 0.7
+                    font.pixelSize: 14
+                    elide: Text.ElideRight
+                  }
+                }
+
+                MouseArea {
+                  id: rowArea
+                  anchors.fill: parent
+                  onClicked: plugin.show(row.modelData, false)
+                }
+
+                GreenButton {
+                  id: formButton
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: 64
+                  text: "Fiche"
+                  onClicked: plugin.show(row.modelData, true)
+                }
+              }
+            }
+
             PlainText {
               width: parent.width
               visible: text !== ""
-              text: row.modelData.owner
+              text: searchField.text === "" ? plugin.exportName : plugin.message
               opacity: 0.7
               font.pixelSize: 14
-              elide: Text.ElideRight
+              leftPadding: 14
+              wrapMode: Text.WordWrap
             }
           }
-
-          MouseArea {
-            id: rowArea
-            anchors.fill: parent
-            onClicked: plugin.show(row.modelData, false)
-          }
-
-          GreenButton {
-            id: formButton
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            width: 64
-            text: "Fiche"
-            onClicked: plugin.show(row.modelData, true)
-          }
         }
-      }
-
-      PlainText {
-        width: parent.width
-        visible: text !== ""
-        text: plugin.message
-        opacity: 0.7
-        font.pixelSize: 14
-        leftPadding: 14
-        wrapMode: Text.WordWrap
       }
     }
   }
@@ -695,6 +860,15 @@ Item {
             reportSheet.close();
             plugin.win.displayToast((plugin.monthly ? "Bilan copié" : "Rapport copié") + " : collez-le dans votre message");
           }
+        }
+
+        PlainText {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          text: plugin.exportName
+          opacity: 0.6
+          font.pixelSize: 12
+          wrapMode: Text.WordWrap
         }
       }
     }

@@ -179,11 +179,26 @@ B10 500197.94 349587.61</pre>
 <h2 id="e5">5. DXF</h2>
 <img src="img/etape_5.png" alt="Étape 5 : lignes importées, layers supprimés et chevauchements détectés">
 <ol>
-<li><b>Importer les lignes</b> : les points et les textes sont ignorés. Votre DXF n'est jamais modifié.</li>
-<li><b>Supprimer les layers cochés</b> : <code>PLLE</code> est coché d'avance, car il répète les parcelles du DAT.</li>
+<li><b>Importer les lignes</b> : les points et les textes sont ignorés, et les <b>doublons superposés</b> sont retirés. Votre DXF n'est jamais modifié.</li>
+<li><b>Supprimer les layers cochés</b> : <code>PLLE</code> et <code>LIMT</code> sont cochés d'avance, car ils répètent les parcelles du DAT.</li>
 <li><b>Détecter les entités par parcelle</b> : écrit par exemple <code>1 PUITS + 1 SENTIER</code> dans Consistance DXF et dans l'étiquette.</li>
 </ol>
 <p>Refaites le point 3 à chaque nouveau DXF ou nouveau DAT.</p>
+<h3>Entités dessinées deux fois</h3>
+<p>Il arrive que l'ancien plan soit collé sous le nouveau dans le même DXF. Deux lignes du <b>même layer</b>, avec le <b>même tracé au même endroit</b> (à 5 cm près), comptent alors une seule fois. Le message donne le nombre de doublons par layer.</p>
+<p>Ne sont pas des doublons : deux layers différents, un objet déplacé de plus de 5 cm, ou deux lignes qui se séparent plus loin.</p>
+<h3>Ligne complétée dans la nouvelle livraison</h3>
+<p>Une ligne électrique peut être levée en partie, puis en entier. Quand la nouvelle ligne refait tout le tracé de l'ancienne, <b>seule la ligne complète est gardée</b>. Si deux lignes du même layer se suivent dans une parcelle et se séparent plus loin, elles comptent 1 là où elles sont confondues, et 2 après la séparation.</p>
+<h3>Un objet compte une seule fois</h3>
+<p>Dans un DXF, un seul objet est souvent dessiné avec plusieurs lignes. BornageFlow compte les <b>objets</b>, pas les lignes :</p>
+<div class="tab"><table>
+<tr><th>Objet</th><th>Layers</th><th>Règle</th></tr>
+<tr><td>Puits, poteau, source</td><td><code>PUIT…</code>, <code>FORAGE</code>, <code>SOURCE</code>, <code>POTEAU</code>, <code>PYLONE</code>, <code>PE</code>, <code>AIN</code></td><td>Les traits qui se touchent, sont l'un dans l'autre ou à moins de 1 m comptent 1. Exemple : un cercle et un trait au centre, ou deux tailles au même endroit.</td></tr>
+<tr><td>Sentier, chemin, piste, canal</td><td><code>SENTIER</code>, <code>CHEMIN</code>, <code>PISTE</code>, <code>ROUTE</code>, <code>SAGUIA</code>, <code>SEGUIA</code>, <code>CANAL</code>, <code>OUED</code></td><td>Les deux bords comptent 1, même si la parcelle ne touche qu'un seul bord.</td></tr>
+<tr><td>Ligne électrique</td><td><code>LEBT</code>, <code>LEMT</code>, <code>LEHT</code></td><td>Les lignes du même layer raccordées dans la parcelle (branche, suite) comptent 1. Deux lignes qui se croisent sans raccord comptent 2.</td></tr>
+<tr><td>Contour double</td><td>Tous les autres</td><td>Deux contours fermés, de même centre et à moins de 50 cm, comptent 1 (mur intérieur et extérieur).</td></tr>
+</table></div>
+<p>Largeur maximale entre les deux bords : 3 m (saguia), 5 m (sentier), 10 m (chemin, canal), 12 m (piste), 20 m (route, oued).</p>
 <h3>Le nouveau plan change une parcelle déjà bornée</h3>
 <p>Un puits ou un sentier peut apparaître dans une parcelle <b>déjà positive ou négative</b>. Le plugin le signale avant d'écrire, avec le contenu avant et après :</p>
 <img src="img/question_dxf.png" alt="Question : garder l'ancienne consistance ou la mettre à jour" style="max-width:600px">
@@ -193,7 +208,7 @@ B10 500197.94 349587.61</pre>
 <li><b>Annuler</b> : rien n'est écrit.</li>
 </ul>
 <p>Le <b>statut ne change jamais tout seul</b>. Les parcelles sont ensuite sélectionnées sur la carte : vérifiez-les, et passez en Retour celles qu'il faut revoir sur le terrain. Les autres parcelles sont mises à jour sans question.</p>
-<div class="note"><b>Beaucoup de parcelles dans l'alerte ?</b> Vérifiez que les layers inutiles (<code>PLLE</code>…) sont supprimés et que le DXF contient toute la sous-zone. Sinon, annulez.</div>
+<div class="note"><b>Beaucoup de parcelles dans l'alerte ?</b> Vérifiez que les layers inutiles (<code>PLLE</code>, <code>LIMT</code>…) sont supprimés et que le DXF contient toute la sous-zone. Sinon, annulez.</div>
 
 <h2 id="e6">6. Détails</h2>
 <img src="img/etape_6.png" alt="Étape 6 : groupe DETAILS_BORNAGE créé">
@@ -215,7 +230,7 @@ B10 500197.94 349587.61</pre>
 
 <h2 id="e8">8. QField</h2>
 <img src="img/etape_8.png" alt="Étape 8 : projet enregistré et ZIP créé">
-<p>Un seul clic enregistre le projet et crée <code>…_QField.zip</code>, prêt à envoyer à vos collègues. Le plugin :</p>
+<p>Un seul clic enregistre le projet et crée un ZIP daté, par exemple <code>SZ1_QField_2026-12-27_16h45.zip</code>, prêt à envoyer à vos collègues. Le plugin :</p>
 <ul>
 <li>copie dans le dossier les couches rangées ailleurs, pour qu'il ne manque rien ;</li>
 <li>prépare le formulaire de saisie et ajoute un champ Téléphone s'il n'y en a pas ;</li>
@@ -223,6 +238,7 @@ B10 500197.94 349587.61</pre>
 </ul>
 <p><b>Le ZIP est léger.</b> Il contient seulement le projet, les couches de la légende et les boutons de terrain. Vos DAT, Excel, DXF et SHP d'origine restent sur l'ordinateur : leur contenu utile est déjà dans les couches. Pour alléger encore, retirez du projet les couches dont vous n'avez pas besoin sur le terrain, puis relancez l'étape.</p>
 <p>Enregistrez vos modifications en cours avant de cliquer.</p>
+<div class="note"><b>Ouvrir le bon projet.</b> QField garde les anciens imports à côté du nouveau. La date dans le nom du projet, et sous les boutons <b>N°</b> et <b>Bilan</b>, indique l'export ouvert. Ne supprimez une ancienne copie qu'après avoir récupéré ses saisies.</div>
 
 <h2 id="e9">9. Borneurs</h2>
 <img src="img/etape_9.png" alt="Étape 9 : borneur et date de bornage mis à jour depuis un Excel">
@@ -257,7 +273,8 @@ B10 500197.94 349587.61</pre>
 </ol>
 <div class="note warn"><b>Attention.</b> Réimporter un projet du même nom peut remplacer celui du téléphone, avec ses saisies. <a href="#retour">Récupérez toujours les saisies</a> avant d'importer un nouveau ZIP.</div>
 <h3>Trouver une parcelle</h3>
-<p>Touchez <b>N°</b>, tapez le numéro, choisissez la parcelle. <b>Fiche</b> ouvre directement le formulaire.</p>
+<p>Touchez <b>N°</b>, tapez le numéro sur le pavé numérique, choisissez la parcelle. <b>Fiche</b> ouvre directement le formulaire. <b>C</b> efface tout, <b>←</b> efface un chiffre.</p>
+<p>Le pavé fait partie de BornageFlow : il est le même sur Android et iPhone. Si un <code>titref</code> contient une lettre, un lien sous le champ ouvre le clavier du téléphone.</p>
 <img src="img/recherche_qfield.png" alt="Recherche par numéro dans QField, en mode clair et en mode sombre">
 <h3>Saisir le résultat</h3>
 <img src="img/formulaire.png" alt="Formulaire d'une parcelle, avec le statut en premier" style="max-width:560px">
@@ -364,7 +381,7 @@ B10 500197.94 349587.61</pre>
 <tr><td><code>EXISTANT_titres.gpkg</code> et <code>EXISTANT_bornes.gpkg</code></td><td>Les titres et bornes des riverains</td></tr>
 <tr><td><code>SZ1.qgz</code></td><td>Le projet QGIS</td></tr>
 <tr><td><code>SZ1.qml</code></td><td>Les boutons N° et Bilan pour QField</td></tr>
-<tr><td><code>SZ1_QField.zip</code></td><td>Le projet et ses couches, prêts pour les téléphones</td></tr>
+<tr><td><code>SZ1_QField_….zip</code></td><td>Le projet et ses couches, prêts pour les téléphones</td></tr>
 <tr><td><code>SAUVEGARDES/</code></td><td>Copies de sécurité, jamais mises dans le ZIP</td></tr>
 </table></div>
 

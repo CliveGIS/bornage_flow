@@ -18,6 +18,14 @@ NO_DXF = "Importez d'abord les lignes du DXF (bouton « Importer les lignes »).
 SHOWN = 15          # parcelles listées dans la carte
 
 
+def _by_layer(counts, text):
+    """« 12 doublon(s) superposé(s) retiré(s) : 9 PUITS, 3 SENTIER », ou ''."""
+    if not counts:
+        return ""
+    parts = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return notes_html([f"{sum(counts.values())} {text} : " + ", ".join(f"{n} {name}" for name, n in parts)])
+
+
 class DxfStep(StepBase):
     TITLE = "DXF"
 
@@ -57,8 +65,7 @@ class DxfStep(StepBase):
     def _fill_dxf_layers(self, layer):
         self.dxf_list.clear()
         for name, n in core.layer_counts(layer):
-            # PLLE = mêmes parcelles que le DAT : pré-coché
-            add_choice(self.dxf_list, f"{name}   ·   {n} entité(s)", name, name.strip().upper() == "PLLE")
+            add_choice(self.dxf_list, f"{name}   ·   {n} entité(s)", name, core.repeats_parcels(name))
 
     def _run_dxf_import(self):
         path = self.dxf_edit.text().strip()
@@ -78,7 +85,9 @@ class DxfStep(StepBase):
         if job.ok:
             show_card(self.card5a, "ok",
                       f"<b>{res.n_lines}</b> ligne(s) importée(s) — <b>{res.n_ignored}</b> autre(s) entité(s) "
-                      f"(points, textes…) ignorée(s)." + small(os.path.basename(res.gpkg_path)))
+                      f"(points, textes…) ignorée(s)." + small(os.path.basename(res.gpkg_path))
+                      + _by_layer(res.duplicates, "doublon(s) superposé(s) retiré(s)")
+                      + _by_layer(res.replaced, "ancien(s) tronçon(s) remplacé(s) par la ligne complète"))
 
     def _run_dxf_delete(self):
         lyr = self._require_dxf(self.card5b)
@@ -125,6 +134,10 @@ class DxfStep(StepBase):
         if rec.by_layer:
             top = sorted(rec.by_layer.items(), key=lambda kv: -kv[1])[:10]
             html += small("Parcelles concernées par layer : " + ", ".join(f"{k} ({n})" for k, n in top))
+        html += _by_layer(rec.duplicates, "doublon(s) superposé(s) compté(s) une seule fois")
+        if rec.recounted:
+            html += small(f"{rec.recounted} parcelle(s) déjà positive(s) ou négative(s) : même contenu, maintenant "
+                          "compté par objet (1 poteau = 1, 1 sentier = 1).")
         if rec.backup:
             html += small(f"Copie de sécurité : {BACKUP_DIR}/{os.path.basename(rec.backup)}")
         if style_error is not None:

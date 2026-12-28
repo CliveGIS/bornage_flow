@@ -15,12 +15,14 @@ Règles appliquées :
 """
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import zipfile
 from contextlib import closing
+from datetime import datetime
 
 from qgis.core import QgsDataProvider, QgsMapLayer, QgsProject
 from qgis.PyQt.QtCore import QUrl, QUrlQuery
@@ -39,7 +41,7 @@ from .styles import ensure_retour_rule, get_label_map
 
 PROJECT_EXT = (".qgz", ".qgs")
 SQLITE_EXT = (".gpkg", ".sqlite")
-ZIP_SUFFIX = "_QField.zip"
+_OUR_ZIP = re.compile(r"_QField(_\d{4}-\d\d-\d\d_\d\dh\d\d)?\.zip$", re.IGNORECASE)
 _JUNK_EXT = ("-wal", "-shm", "-journal", ".lock", ".tmp", ".bak", "~")
 _JUNK_NAMES = ("thumbs.db", "desktop.ini", ".ds_store")
 PLUGIN_QML = os.path.join(os.path.dirname(os.path.dirname(__file__)), "qfield", "terrain.qml")
@@ -160,8 +162,9 @@ def current_project_in(folder):
     return os.path.basename(cur) if cur and _same(os.path.dirname(cur), folder) else ""
 
 
-def zip_path_for(folder, filename):
-    return os.path.join(folder, os.path.splitext(filename)[0] + ZIP_SUFFIX)
+def zip_path_for(folder, filename, when):
+    """Nom daté : le téléphone garde les anciens imports (« …_1 », « …_2 »), on doit pouvoir les distinguer."""
+    return os.path.join(folder, f"{os.path.splitext(filename)[0]}_QField_{when:%Y-%m-%d_%Hh%M}.zip")
 
 
 def _is_junk(name):
@@ -175,7 +178,7 @@ def folder_files(folder):
     for base, dirs, names in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if not _is_junk(d) and d != BACKUP_DIR)
         out += [_rel(os.path.join(base, n), folder) for n in sorted(names, key=str.casefold)
-                if not _is_junk(n) and not n.lower().endswith(ZIP_SUFFIX.lower())]
+                if not _is_junk(n) and not _OUR_ZIP.search(n)]
     return out
 
 
@@ -335,7 +338,7 @@ def _setup_search(parcelles):
             f"« {parcelles.name()} » ({os.path.basename(layer_file(parcelles) or '')}).")
 
 
-def _write_search_plugin(project_path, lyr):
+def _write_search_plugin(project_path, lyr, when):
     """Écrit le plugin QField (« N° » et « Bilan ») à côté du projet. Retourne un avertissement, ou ''."""
     if lyr is None:
         return ""
@@ -351,6 +354,7 @@ def _write_search_plugin(project_path, lyr):
     config = {"layerId": lyr.id(), "layerName": lyr.name(), "field": F_TITREF,
               "ownerFields": [labels[k] for k in ("prenom", "nom") if labels.get(k)],
               "digits": bool(numbers) and all(n.isdigit() for n in numbers),
+              "exported": f"{when:%d/%m/%Y à %Hh%M}",
               "project": os.path.splitext(os.path.basename(project_path))[0],
               "dateField": F_DATE, "statusField": F_STATUT, "noteField": F_OBS,
               "legibleField": F_LEGIBLE if has_legible else "", "defaultStatus": DEFAULT_STATUT,
@@ -442,10 +446,11 @@ def build(folder, name, parcelles=None):
     if not prj.write(path):
         raise LayerError(f"Enregistrement du projet impossible : {prj.error()}")
 
-    notice = _write_search_plugin(path, parcelles)
+    when = datetime.now()
+    notice = _write_search_plugin(path, parcelles, when)
     rels = field_files(folder, filename)
     left_out = sorted(set(folder_files(folder)) - set(rels), key=str.casefold)
-    zip_path = zip_path_for(folder, filename)
+    zip_path = zip_path_for(folder, filename, when)
     _write_zip(folder, rels, zip_path)
     return PackageResult(path, zip_path, len(rels), os.path.getsize(zip_path), copied,
                          _sort_layers()[1] + [w for w in (several, notice) if w],

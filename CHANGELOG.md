@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.35.0
+- Étape 5 : les lignes électriques du même layer (LEBT, LEMT, LEHT) raccordées entre elles dans la parcelle comptent 1, comme un seul réseau. Deux lignes qui se croisent sans raccord comptent 2.
+
+## 1.34.0
+- Étape 5 : un ancien tronçon (ligne électrique levée en partie) est retiré quand une ligne plus longue du même layer refait tout son tracé. Deux lignes confondues à l'intérieur d'une parcelle comptent 1, même si elles se séparent plus loin.
+
+## 1.33.0
+- Étape 5 : la consistance compte les objets et non plus les lignes du dessin. Un puits (cercle et trait), un poteau PE (carré et diagonales, même en deux tailles) ou un mur double compte 1. Un sentier, un chemin, une piste ou une saguia dessinés par leurs deux bords comptent 1, même si la parcelle ne touche qu'un bord. Les parcelles déjà bornées dont seul le comptage change ne déclenchent pas d'alerte.
+
+## 1.32.0
+- Étape 5 : les entités superposées (même layer, même tracé au même endroit, à 5 cm près) sont retirées à l'import et comptées une seule fois à la détection. Le message donne leur nombre par layer. Le layer LIMT est coché d'avance pour la suppression, comme PLLE. Un layer renommé en minuscules ou majuscules (PUIT, puit) ne déclenche plus d'alerte.
+
+## 1.31.1
+- Étape 8 : le ZIP porte la date et l'heure de l'export, et cette date s'affiche sous « N° » et « Bilan », pour ne pas rouvrir une ancienne copie sur le téléphone. Bouton « N° » : le pavé numérique s'ouvre toujours, même si un titref contient une lettre.
+
+## 1.31.0
+- QField, bouton « N° » : pavé numérique intégré (0 à 9, effacer), identique sur Android et iOS. Le clavier complet du téléphone ne s'ouvre plus quand tous les titref sont des chiffres.
+
 ## 1.30.0
 - Étape 5 : quand un nouveau DXF change le contenu d'une parcelle déjà positive ou négative, le plugin prévient avant d'écrire, montre la consistance avant et après, et demande s'il faut la garder ou la mettre à jour. Le statut ne change jamais. Les parcelles à vérifier sont sélectionnées sur la carte.
 
