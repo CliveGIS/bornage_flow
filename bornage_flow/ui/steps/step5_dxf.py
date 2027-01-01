@@ -137,7 +137,7 @@ class DxfStep(StepBase):
         html += _by_layer(rec.duplicates, "doublon(s) superposé(s) compté(s) une seule fois")
         if rec.recounted:
             html += small(f"{rec.recounted} parcelle(s) déjà positive(s) ou négative(s) : même contenu, maintenant "
-                          "compté par objet (1 poteau = 1, 1 sentier = 1).")
+                          "compté par objet, sans les objets limitrophes.")
         if rec.backup:
             html += small(f"Copie de sécurité : {BACKUP_DIR}/{os.path.basename(rec.backup)}")
         if style_error is not None:

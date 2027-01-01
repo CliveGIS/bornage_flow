@@ -187,6 +187,9 @@ B10 500197.94 349587.61</pre>
 <h3>Entités dessinées deux fois</h3>
 <p>Il arrive que l'ancien plan soit collé sous le nouveau dans le même DXF. Deux lignes du <b>même layer</b>, avec le <b>même tracé au même endroit</b> (à 5 cm près), comptent alors une seule fois. Le message donne le nombre de doublons par layer.</p>
 <p>Ne sont pas des doublons : deux layers différents, un objet déplacé de plus de 5 cm, ou deux lignes qui se séparent plus loin.</p>
+<h3>Objets limitrophes</h3>
+<p>Un bâtiment construit contre la limite touche souvent la parcelle voisine de quelques centimètres. Il faut dépasser de <b>plus de 20 cm</b> à l'intérieur d'une parcelle pour y être compté. Un mur posé exactement sur la limite compte dans une seule parcelle : celle qui en contient la plus grande longueur.</p>
+<p>Le symbole d'un poteau (<code>PE</code>, <code>POTEAU</code>, <code>PYLONE</code>) est plus grand que le vrai poteau. Il compte donc <b>une seule fois</b>, dans la parcelle où se trouve son <b>centre</b>. Si le centre est juste en dehors de toute parcelle, par exemple sur un chemin, il compte dans la parcelle qu'il touche.</p>
 <h3>Ligne complétée dans la nouvelle livraison</h3>
 <p>Une ligne électrique peut être levée en partie, puis en entier. Quand la nouvelle ligne refait tout le tracé de l'ancienne, <b>seule la ligne complète est gardée</b>. Si deux lignes du même layer se suivent dans une parcelle et se séparent plus loin, elles comptent 1 là où elles sont confondues, et 2 après la séparation.</p>
 <h3>Un objet compte une seule fois</h3>
@@ -194,7 +197,7 @@ B10 500197.94 349587.61</pre>
 <div class="tab"><table>
 <tr><th>Objet</th><th>Layers</th><th>Règle</th></tr>
 <tr><td>Puits, poteau, source</td><td><code>PUIT…</code>, <code>FORAGE</code>, <code>SOURCE</code>, <code>POTEAU</code>, <code>PYLONE</code>, <code>PE</code>, <code>AIN</code></td><td>Les traits qui se touchent, sont l'un dans l'autre ou à moins de 1 m comptent 1. Exemple : un cercle et un trait au centre, ou deux tailles au même endroit.</td></tr>
-<tr><td>Sentier, chemin, piste, canal</td><td><code>SENTIER</code>, <code>CHEMIN</code>, <code>PISTE</code>, <code>ROUTE</code>, <code>SAGUIA</code>, <code>SEGUIA</code>, <code>CANAL</code>, <code>OUED</code></td><td>Les deux bords comptent 1, même si la parcelle ne touche qu'un seul bord.</td></tr>
+<tr><td>Sentier, chemin, piste, canal</td><td><code>SENTIER</code>, <code>CHEMIN</code>, <code>PISTE</code>, <code>ROUTE</code>, <code>SAGUIA</code>, <code>SEGUIA</code>, <code>CANAL</code>, <code>OUED</code></td><td>Les deux bords comptent 1, même si un seul bord entre dans la parcelle.</td></tr>
 <tr><td>Ligne électrique</td><td><code>LEBT</code>, <code>LEMT</code>, <code>LEHT</code></td><td>Les lignes du même layer raccordées dans la parcelle (branche, suite) comptent 1. Deux lignes qui se croisent sans raccord comptent 2.</td></tr>
 <tr><td>Contour double</td><td>Tous les autres</td><td>Deux contours fermés, de même centre et à moins de 50 cm, comptent 1 (mur intérieur et extérieur).</td></tr>
 </table></div>

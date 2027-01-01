@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.37.0
+- Étape 5 : un poteau (PE, POTEAU, PYLONE) compte une seule fois, dans la parcelle où se trouve son centre. Si le centre est hors de toute parcelle, il compte dans la parcelle qu'il touche.
+
+## 1.36.0
+- Étape 5 : un objet seulement limitrophe, qui dépasse de 20 cm ou moins dans une parcelle, n'y est plus compté. Un objet posé exactement sur la limite reste compté dans une seule parcelle.
+
 ## 1.35.0
 - Étape 5 : les lignes électriques du même layer (LEBT, LEMT, LEHT) raccordées entre elles dans la parcelle comptent 1, comme un seul réseau. Deux lignes qui se croisent sans raccord comptent 2.
 

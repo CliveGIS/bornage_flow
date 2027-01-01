@@ -27,14 +27,16 @@ TWO_EDGES = {"SENTIER": 5, "CHEMIN": 10, "PISTE": 12, "ROUTE": 20, "SAGUIA": 3, 
 # Petits symboles faits de plusieurs traits (cercle et trait au centre, carré et diagonales, deux tailles…)
 SYMBOLS = ("PUIT", "FORAGE", "SOURCE", "POTEAU", "PYLONE")          # début du nom du layer
 SYMBOL_NAMES = ("PE", "AIN")                                        # nom exact
+POLES = ("PE", "POTEAU", "PYLONE")      # symbole plus grand que l'objet réel : seul son centre compte
 SYMBOL_SIZE = 20            # mètres : au-delà, ce n'est plus un symbole
 SYMBOL_GAP = 1              # mètres entre deux morceaux d'un même symbole
 OLD_GAP = 2                 # mètres : bout d'un ancien tronçon redessiné un peu à côté de la ligne complète
 LINE_GAP = 1                # mètres : deux tracés de la même ligne à l'intérieur d'une parcelle
+EDGE_GAP = 0.2              # mètres : un objet qui dépasse moins que cela dans une parcelle est seulement limitrophe
 COUNT_KEY = "bornageflow/consistance_par_objet"
 NETWORKS = ("LEBT", "LEMT", "LEHT")       # lignes électriques : raccordées dans la parcelle, elles comptent 1
 OLD_KEY = "bornageflow/anciens_troncons"               # tronçons retirés à l'import, pour comparer les comptages
-COUNT_VERSION = "3"         # à augmenter quand la façon de compter change : évite de fausses alertes
+COUNT_VERSION = "5"         # à augmenter quand la façon de compter change : évite de fausses alertes
 SAME_PLACE = 0.05           # mètres : deux copies superposées ; un mur double est à 0,20 m
 
 
@@ -420,10 +422,66 @@ def delete_layers(layer, names):
     return len(ids)
 
 
-def detect(parcelles, dxf):
-    """Compte, par parcelle et par Layer, les objets du DXF qui la touchent, sans rien écrire : voir apply().
+def _inner(area):
+    """La parcelle sans sa bande de limite. Une parcelle trop étroite reste entière."""
+    inner = area.buffer(-EDGE_GAP, 4)
+    return area if inner.isEmpty() else inner
 
-    Un objet compte une fois, même dessiné en plusieurs entités et même si la parcelle n'en touche qu'un bord."""
+
+def _objects_inside(touching, areas, items, objects):
+    """{parcelle: objets vraiment dedans}, sans les objets limitrophes.
+
+    touching : {parcelle: entités qui la touchent}. Un objet posé sur une limite n'entre vraiment dans aucune parcelle :
+    s'il est surtout dans des parcelles, celle qui en contient la plus grande longueur le garde."""
+    inside, placed, candidates = {}, set(), {}
+    for fid, ids in touching.items():
+        inner = _inner(areas[fid]) if ids else None
+        inside[fid] = {objects[i] for i in ids if items[i][0].intersects(inner)}
+        placed |= inside[fid]
+        for i in ids:
+            candidates.setdefault(objects[i], {}).setdefault(fid, []).append(i)
+    lengths = Counter()
+    for i, number in objects.items():
+        lengths[number] += items[i][0].length()
+    for number, by_area in candidates.items():
+        if number in placed:
+            continue
+        shares = {fid: sum(items[i][0].intersection(areas[fid]).length() for i in ids) for fid, ids in by_area.items()}
+        best = max(shares, key=shares.get)
+        if sum(shares.values()) >= 0.5 * lengths[number]:
+            inside[best].add(number)
+    return inside
+
+
+def _place_poles(inside, touching, areas, items, objects):
+    """Un poteau compte dans une seule parcelle : celle de son centre, ou la plus proche si le centre est hors parcelle.
+
+    Retourne une copie de `inside`."""
+    placed = {fid: set(found) for fid, found in inside.items()}
+    members, near = {}, {}
+    for i, number in objects.items():
+        if _plain(items[i][1]) in POLES:
+            members.setdefault(number, []).append(items[i][0])
+    for fid, ids in touching.items():
+        for number in {objects[i] for i in ids} & set(members):
+            near.setdefault(number, []).append(fid)
+    for number, fids in near.items():
+        center = QgsGeometry.fromPointXY(QgsGeometry.unaryUnion(members[number]).boundingBox().center())
+        gaps = {fid: center.distance(areas[fid]) for fid in fids}
+        owner = min(gaps, key=gaps.get)
+        keep = gaps[owner] == 0 or any(number in inside[fid] for fid in fids)
+        for fid in fids:
+            placed[fid].discard(number)
+        if keep:
+            placed[owner].add(number)
+    return placed
+
+
+def detect(parcelles, dxf):
+    """Compte, par parcelle et par Layer, les objets du DXF qui y entrent, sans rien écrire : voir apply().
+
+    Un objet compte une fois, même dessiné en plusieurs entités et même si la parcelle n'en contient qu'un bord.
+    Un objet seulement limitrophe (à EDGE_GAP près) ne compte pas."""
     _check(parcelles)
     fld = layer_field(dxf)
 
@@ -457,16 +515,23 @@ def detect(parcelles, dxf):
     same_count = parcelles.customProperty(COUNT_KEY, "") == COUNT_VERSION
     rec, first = ConsRecap(), True
     rec.duplicates = duplicates
+    areas, touched = {}, {}
     for p in track(parcelles.getFeatures(), "Recherche dans chaque parcelle", parcelles.featureCount()):
-        rec.n_parcelles += 1
         pg, hits = p.geometry(), []
         if not pg.isNull() and not pg.isEmpty():
             engine = QgsGeometry.createGeometryEngine(pg.constGet())
             engine.prepareGeometry()
             hits = [i for i in index.intersects(pg.boundingBox()) if engine.intersects(items[i][0].constGet())]
-        single = sorted(i for i in hits if i in objects)
-        current = [i for i in single if i not in old]
-        counts = count_objects(pg, current, items, objects)
+        areas[p.id()], touched[p.id()] = pg, hits
+    current = {fid: sorted(i for i in hits if i in objects and i not in old) for fid, hits in touched.items()}
+    present = {i: n for i, n in objects.items() if i not in old}
+    inside = _objects_inside(current, areas, items, present)
+    placed = _place_poles(inside, current, areas, items, present)
+
+    for p in track(parcelles.getFeatures(), "Comptage des objets", parcelles.featureCount()):
+        rec.n_parcelles += 1
+        pg, touching = areas[p.id()], current[p.id()]
+        counts = count_objects(pg, [i for i in touching if objects[i] in placed[p.id()]], items, objects)
         if counts:
             rec.with_dxf += 1
             for name in counts:
@@ -479,9 +544,15 @@ def detect(parcelles, dxf):
         if before.casefold() == new.casefold() or statut(p) not in LOCKED:     # PUIT devenu puit : rien de nouveau
             continue
         # Valeur écrite par une version précédente (« 3 PE » pour un poteau) : même contenu, seul le comptage change
+        hits = touched[p.id()]
+        single = sorted(i for i in hits if i in objects)
         by_entity = [format_consistance(Counter(items[i][1] for i in ids)).casefold() for ids in (single, hits)]
         by_entity.append(format_consistance(Counter({objects[i]: items[i][1] for i in single}.values())).casefold())
-        by_entity.append(format_consistance(count_objects(pg, current, items, objects, networks=False)).casefold())
+        for networks in (True, False):
+            counts = count_objects(pg, touching, items, objects, networks=networks)
+            by_entity.append(format_consistance(counts).casefold())
+        counts = count_objects(pg, [i for i in touching if objects[i] in inside[p.id()]], items, objects)
+        by_entity.append(format_consistance(counts).casefold())
         if not same_count and before.casefold() in by_entity:
             rec.recounted += 1
         else:

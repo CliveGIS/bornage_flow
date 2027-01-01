@@ -198,6 +198,42 @@ class Workflow(unittest.TestCase):
         self.assertEqual(count("0 -9, 38 -9, 38 9, 0 9, 0 -9", up, branch, *others), 1)
         self.assertEqual(count("10 20, 90 20, 90 45, 10 45, 10 20", up, branch), 2)         # raccord hors parcelle
 
+    def test_5e_dxf_limitrophe(self):
+        """Un bâtiment posé sur la limite ne compte que dans la parcelle où il se trouve."""
+        def shape(x1, y1, x2, y2, kind="LINESTRING({})"):
+            return QgsGeometry.fromWkt(kind.format(f"{x1} {y1}, {x2} {y1}, {x2} {y2}, {x1} {y2}, {x1} {y1}"))
+
+        areas = {1: shape(0, 0, 50, 50, "POLYGON(({}))"), 2: shape(50, 0, 100, 50, "POLYGON(({}))")}
+
+        def inside(geom):
+            items = [(geom, "RDC")]
+            touching = {fid: [0] if geom.intersects(area) else [] for fid, area in areas.items()}
+            return [fid for fid, found in dxf._objects_inside(touching, areas, items, {0: 0}).items() if found]
+
+        self.assertEqual(inside(shape(38, 10, 50, 20)), [1])                    # mur commun, à 0 cm
+        self.assertEqual(inside(shape(38, 10, 50.1, 20)), [1])                  # dépasse de 10 cm
+        self.assertEqual(inside(shape(38, 10, 51, 20)), [1, 2])                 # vrai chevauchement
+        self.assertEqual(inside(QgsGeometry.fromWkt("LINESTRING(49.95 5, 49.95 45)")), [1])     # mur sur la limite
+        self.assertEqual(inside(QgsGeometry.fromWkt("LINESTRING(100.05 5, 99.95 6, 140 6)")), [])       # objet dehors
+        thin = QgsGeometry.fromWkt("POLYGON((0 0, 0.3 0, 0.3 50, 0 50, 0 0))")
+        self.assertTrue(dxf._inner(thin).equals(thin))
+
+    def test_5f_dxf_poteaux(self):
+        """Un poteau compte dans la parcelle de son centre, une seule fois."""
+        areas = {n: QgsGeometry.fromWkt(f"POLYGON(({x} 0, {x + 50} 0, {x + 50} 50, {x} 50, {x} 0))")
+                 for n, x in ((1, 0), (2, 50))}
+
+        def place(x, name="PE"):
+            square = QgsGeometry.fromWkt(f"LINESTRING({x - 0.7} 9.3, {x + 0.7} 9.3, {x + 0.7} 10.7, {x - 0.7} 10.7, "
+                                         f"{x - 0.7} 9.3)")
+            args = {n: [0] if square.intersects(a) else [] for n, a in areas.items()}, areas, [(square, name)], {0: 0}
+            return [n for n, found in dxf._place_poles(dxf._objects_inside(*args), *args).items() if found]
+
+        self.assertEqual((place(49.7), place(50.3)), ([1], [2]))        # à cheval : le centre décide
+        self.assertEqual(place(49.7, "PUIT"), [1, 2])                   # un puits a sa vraie taille
+        self.assertEqual(place(100.4), [2])                             # centre hors parcelle, au bord : gardé
+        self.assertEqual(place(100.65), [])                             # à peine en contact : limitrophe
+
     def test_6_details(self):
         self.assertTrue(details.setup(self.m1).created)
         self.assertFalse(details.setup(self.m1).created)        # rechargé, jamais écrasé
