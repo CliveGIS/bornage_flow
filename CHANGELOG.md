@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.37.1
+- QGIS 3.10 et anciennes versions : la question en anglais sur le style « BornageFlow » à remplacer ne s'affiche plus à chaque étape. Guide consultable en ligne.
+
 ## 1.37.0
 - Étape 5 : un poteau (PE, POTEAU, PYLONE) compte une seule fois, dans la parcelle où se trouve son centre. Si le centre est hors de toute parcelle, il compte dans la parcelle qu'il touche.
 

@@ -120,17 +120,17 @@ class Workflow(unittest.TestCase):
 
         with open(os.path.join(self.m1, "plan.dxf"), encoding="utf-8") as fh:
             head, body, tail = re.match(r"(.*?ENTITIES\n)(.*?)( *0\nENDSEC.*)", fh.read(), re.S).groups()
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            res = []
-            for n in (1, 2):
-                path = os.path.join(folder, f"plan{n}.dxf")
-                with open(path, "w", encoding="utf-8") as fh:
-                    fh.write(head + body * n + tail)
-                res.append(dxf.import_lines(path))
-            self.assertEqual(res[1].n_lines, res[0].n_lines)
-            self.assertEqual((res[0].duplicates, sum(res[1].duplicates.values())), ({}, res[0].n_lines))
-            values = [dxf.detect(self.parcelles, r.layer).values for r in res]
-            self.assertEqual(values[0], values[1])
+        folder = tempfile.mkdtemp(dir=self.tmp.name)
+        res = []
+        for n in (1, 2):
+            path = os.path.join(folder, f"plan{n}.dxf")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(head + body * n + tail)
+            res.append(dxf.import_lines(path))
+        self.assertEqual(res[1].n_lines, res[0].n_lines)
+        self.assertEqual((res[0].duplicates, sum(res[1].duplicates.values())), ({}, res[0].n_lines))
+        values = [dxf.detect(self.parcelles, r.layer).values for r in res]
+        self.assertEqual(values[0], values[1])
 
     def test_5c_dxf_objets(self):
         """Un puits, un poteau ou un sentier compte 1, quel que soit le nombre de traits."""

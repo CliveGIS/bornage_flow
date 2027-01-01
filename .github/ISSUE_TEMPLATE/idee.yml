@@ -1,0 +1,14 @@
+name: Une idée
+description: Un besoin de terrain, un outil à ajouter
+labels: [idée]
+body:
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Le besoin
+      description: Ce que vous faites aujourd'hui, et ce qui prend du temps
+    validations: {required: true}
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Ce que vous imaginez

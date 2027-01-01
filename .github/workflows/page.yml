@@ -1,0 +1,27 @@
+name: Page web
+# À activer une fois : Settings → Pages → Source : GitHub Actions
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "bornage_flow/aide/**", ".github/workflows/page.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publier.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/page.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: publier
+        uses: actions/deploy-pages@v4

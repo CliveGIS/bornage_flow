@@ -1,0 +1,46 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flake8 vermin
+      - run: flake8 --max-line-length 120 bornage_flow tests scripts
+      - run: vermin -q --no-tips -t=3.6- --violations bornage_flow
+
+  qgis:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # une version par génération : la plus ancienne promise, une QGIS 3 récente, une QGIS 4
+        qgis: ["3.10.14", "3.44", "4"]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qgis
+          create-args: qgis=${{ matrix.qgis }}
+          condarc: |
+            channels: [conda-forge]
+      - name: Tests dans QGIS ${{ matrix.qgis }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export QGIS_PREFIX_PATH="$CONDA_PREFIX"
+          export PYTHONPATH="$CONDA_PREFIX/share/qgis/python:$CONDA_PREFIX/share/qgis/python/plugins"
+          python tests/lancer.py

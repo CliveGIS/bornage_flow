@@ -1,0 +1,26 @@
+name: Un problème
+description: Une étape échoue ou donne un mauvais résultat
+labels: [problème]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Ne publiez pas de données personnelles.** Masquez les noms, les téléphones et les numéros de titre.
+  - type: dropdown
+    id: etape
+    attributes:
+      label: Étape
+      options: [1 · Import DAT, 2 · Bornage légible, 3 · État juridique, 4 · Étiquette, 5 · DXF, 6 · Détails, 7 · Existant et fonds, 8 · QField, 9 · Borneurs, Sur le téléphone]
+    validations: {required: true}
+  - type: textarea
+    id: message
+    attributes:
+      label: Ce qui se passe, et ce que vous attendiez
+      description: Copiez le message affiché, ou ajoutez une capture
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: Version de QGIS et de BornageFlow
+      placeholder: QGIS 3.40, BornageFlow 1.37.0
+    validations: {required: true}

@@ -4,11 +4,12 @@ qgisMinimumVersion=3.10
 qgisMaximumVersion=4.99
 supportsQt6=True
 description=Workflow de bornage en 9 étapes : DAT vers Parcelles et Bornes, jointures Excel, étiquettes, DXF, détails de bornage, fonds de carte et export ZIP pour QField
-version=1.37.0
+version=1.37.1
 author=California29
 email=gabrieltorue@gmail.com
 about=BornageFlow regroupe tout le travail de bornage dans une seule fenêtre à 9 étapes (Lambert Nord Maroc, EPSG:26191). (1) Un fichier DAT/TXT devient les couches Parcelles (GeoPackage) et Bornes (CSV) ; une nouvelle livraison met à jour le projet sans perdre les résultats saisis. (2) Jointure « Bornage légible » depuis un Excel/ODS/CSV : couleurs par statut et avancement par tranche. (3) Jointure « État juridique » : plusieurs lignes par parcelle réunies sans doublon, téléphones du terrain conservés. (4) Choix des champs de l'étiquette. (5) Plan DXF : lignes seules, suppression de layers et contenu de chaque parcelle. (6) Couches de détails Polygones, Lignes et Points. (7) Titres et bornes existants (SHP) pour consulter les riverains, et fonds de carte Google, Bing et Esri. (8) Projet et archive ZIP prêts pour QField : formulaire ordonné, recherche directe par numéro, bilan du jour et du mois, position dans Apple Maps, date et heure automatiques de chaque changement de statut. (9) Borneur et date de bornage des parcelles positives et négatives, mis à jour depuis un Excel. Guide d'utilisation et exemple de données fictives inclus (menu Aide). Compatible QGIS 3.10 à 4.x (Qt5 et Qt6). Les fonds de carte appartiennent à Google, Microsoft et Esri, et Apple Maps à Apple : vérifiez leurs conditions d'utilisation.
-changelog=1.37.0 - Étape 5 : un poteau (PE, POTEAU, PYLONE) compte une seule fois, dans la parcelle où se trouve son centre. Si le centre est hors de toute parcelle, il compte dans la parcelle qu'il touche.
+changelog=1.37.1 - QGIS 3.10 et anciennes versions : la question en anglais sur le style « BornageFlow » à remplacer ne s'affiche plus à chaque étape. Guide consultable en ligne.
+  1.37.0 - Étape 5 : un poteau (PE, POTEAU, PYLONE) compte une seule fois, dans la parcelle où se trouve son centre. Si le centre est hors de toute parcelle, il compte dans la parcelle qu'il touche.
   1.36.0 - Étape 5 : un objet seulement limitrophe, qui dépasse de 20 cm ou moins dans une parcelle, n'y est plus compté. Un objet posé exactement sur la limite reste compté dans une seule parcelle.
   1.35.0 - Étape 5 : les lignes électriques du même layer (LEBT, LEMT, LEHT) raccordées entre elles dans la parcelle comptent 1, comme un seul réseau. Deux lignes qui se croisent sans raccord comptent 2.
   1.34.0 - Étape 5 : un ancien tronçon (ligne électrique levée en partie) est retiré quand une ligne plus longue du même layer refait tout son tracé. Deux lignes confondues à l'intérieur d'une parcelle comptent 1, même si elles se séparent plus loin.

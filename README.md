@@ -20,6 +20,16 @@ BornageFlow prépare, suit et met à jour les opérations de bornage au Maroc : 
 | **Tracer** | Chaque changement de statut est daté tout seul, avec l'historique. |
 | **Continuer** | La livraison suivante s'ajoute au travail existant. Statuts, observations et téléphones sont conservés. |
 
+## La suite
+
+| Plugin | Rôle |
+|---|---|
+| [CalageFlow](https://github.com/CliveGIS/calage_flow) | Plan scanné ou PDF → plan géoréférencé |
+| **BornageFlow** | DAT → parcelles, bornes, terrain avec QField, suivi |
+| [GeoParcelle](https://github.com/CliveGIS/GeoParcelle) | Recherche, contrôle des limites, mappe de repérage, export DAT |
+
+Chaque plugin fonctionne seul.
+
 ## Essayer en 5 minutes
 
 1. Installez BornageFlow depuis *Extensions → Installer/Gérer les extensions*.
@@ -57,7 +67,7 @@ La seule règle : le même numéro, le **titref**, dans tous les fichiers.
 | 8 | QField | Projet enregistré et ZIP prêt pour les téléphones |
 | 9 | Borneurs | Borneur et date de bornage des parcelles positives et négatives, mis à jour depuis un Excel |
 
-Tout est expliqué dans le **guide d'utilisation** : options, structure des fichiers, téléphone, livraison suivante, problèmes fréquents. Il s'ouvre depuis le plugin, sans Internet : **Aide → Guide d'utilisation** ([source](bornage_flow/aide/guide.html)).
+Tout est expliqué dans le **guide d'utilisation** : options, structure des fichiers, téléphone, livraison suivante, problèmes fréquents. Il se lit [en ligne](https://clivegis.github.io/bornage_flow/guide/guide.html), ou sans Internet depuis **Aide → Guide d'utilisation**.
 
 ## Contribuer
 
@@ -74,7 +84,8 @@ bornage_flow/      le plugin
   aide/            le guide d'utilisation
   exemple/         les données fictives
 tests/             le parcours complet, rejoué automatiquement
-scripts/           création du ZIP et des données d'exemple
+scripts/           création du ZIP, de la page web et des données d'exemple
+docs/              la page web
 ```
 
 ## In English

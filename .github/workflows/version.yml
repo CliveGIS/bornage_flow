@@ -1,0 +1,23 @@
+name: Version
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: L'étiquette correspond à metadata.txt
+        run: test "v$(sed -n 's/^version=//p' bornage_flow/metadata.txt)" = "$GITHUB_REF_NAME"
+      - run: bash scripts/package.sh
+      - name: Ajoute le ZIP à la version, créée depuis le site ou ici
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "BornageFlow ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" bornage_flow-*.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

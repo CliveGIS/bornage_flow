@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.zip
+*.aux.xml
+.vscode/
+.idea/
+_site/

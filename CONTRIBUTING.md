@@ -194,10 +194,12 @@ Ajoutez ensuite un test dans `tests/test_workflow.py`, une section dans `aide/gu
 Les tests rejouent tout le parcours sur l'exemple : import, jointures, DXF, ZIP, puis deuxième livraison.
 
 ```bash
-QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v   # Linux, avec le Python de QGIS
-python-qgis -m unittest discover -s tests -v                         # Windows, dans OSGeo4W Shell
+QT_QPA_PLATFORM=offscreen python3 tests/lancer.py   # Linux, avec le Python de QGIS
+python-qgis tests/lancer.py                         # Windows, dans OSGeo4W Shell
 python3 -m flake8 --max-line-length 120 bornage_flow tests scripts
 ```
+
+GitHub rejoue ces tests à chaque envoi, dans QGIS 3.10, 3.44 et 4.
 
 Avant de proposer une modification, testez aussi dans QGIS, en mode clair et sombre, et si possible dans QGIS 3 **et** QGIS 4. Pour tout ce qui touche au formulaire ou au ZIP, ouvrez le résultat dans QField.
 
@@ -208,6 +210,9 @@ Avant de proposer une modification, testez aussi dans QGIS, en mode clair et som
 1. Changez `version=` et `changelog=` dans `bornage_flow/metadata.txt`, puis `CHANGELOG.md`.
 2. Lancez les tests.
 3. `bash scripts/package.sh` crée `bornage_flow-<version>.zip`, à envoyer sur [plugins.qgis.org](https://plugins.qgis.org).
+4. Une version créée sur GitHub avec l'étiquette `v<version>` reçoit ce ZIP automatiquement.
+
+La page web (`docs/index.html` et le guide) se met à jour seule à chaque envoi.
 
 ## Outils à construire
 
@@ -227,5 +232,4 @@ Classés par utilité pour les équipes de terrain. Ouvrez une *issue* avant de 
 
 ### Pour une première contribution
 
-- Lancer les tests automatiquement avec GitHub Actions.
 - Traduire l'interface en arabe ou en anglais (`tr()` et fichiers `.ts`).

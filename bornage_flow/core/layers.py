@@ -331,6 +331,11 @@ def setup_form(layer):
 def persist_style(layer):
     """Enregistre style + formulaire dans le GPKG (réouverture hors projet)."""
     try:
+        # Les anciennes versions de QGIS demandent s'il faut remplacer un style existant : on le retire d'abord.
+        _n, ids, names, _descriptions, _error = layer.listStylesInDatabase()
+        for style_id, name in zip(ids, names):
+            if name == "BornageFlow":
+                layer.deleteStyleFromDatabase(style_id)
         layer.saveStyleToDatabase("BornageFlow", "Style BornageFlow", True, "")
     except Exception:        # non bloquant : le style reste dans le projet
         log_ignored("(core/layers.py)")

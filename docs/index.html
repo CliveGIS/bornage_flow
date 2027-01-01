@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BornageFlow – le bornage, du fichier DAT au téléphone, dans QGIS</title>
+<meta name="description" content="Extension QGIS gratuite pour le bornage au Maroc : parcelles et bornes depuis un DAT, Excel, plan DXF, saisie de terrain avec QField et suivi des livraisons.">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--paper:#f6f8f7;--ink:#15211f;--soft:#566764;--line:#cfdad7;--teal:#0f766e;--amber:#b45309;--sheet:#fff}
+@media(prefers-color-scheme:dark){:root{--paper:#101716;--ink:#e6edeb;--soft:#9db0ac;--line:#2b3a37;--teal:#2dd4bf;--amber:#f59e0b;--sheet:#17211f}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:17px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+a{color:var(--teal)}
+a:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{max-width:1080px;margin:auto;padding:0 24px}
+header{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:20px 0}
+header strong{font-size:19px;margin-right:auto;display:flex;align-items:center;gap:10px}
+header img{width:30px;height:30px}
+header a{text-decoration:none}
+h1{font-size:clamp(32px,5.4vw,54px);line-height:1.08;letter-spacing:-.02em;margin:0 0 18px;max-width:15em;text-wrap:balance}
+h2{font-size:28px;line-height:1.2;margin:0 0 20px}
+h3{font-size:18px;margin:0 0 4px}
+p{margin:0 0 14px}
+.lead{font-size:20px;color:var(--soft);max-width:36em}
+/* le hero est une feuille de plan : cadre, parcelles colorees selon leur statut */
+.sheet{position:relative;border:2px solid var(--ink);padding:56px 48px 64px;margin:10px 0 0;background:var(--sheet)}
+.sheet svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.sheet>*:not(svg){position:relative}
+.coord{font:12px Consolas,"DejaVu Sans Mono",monospace;fill:var(--soft)}
+.actions{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin-top:26px}
+.go{background:#0f766e;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:6px}
+.go:hover{background:#115e59}
+section{padding:72px 0 0}
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
+figcaption{color:var(--soft);font-size:15px;margin-top:8px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:28px 36px;padding:0;margin:0;list-style:none}
+.steps li{border-top:2px solid var(--teal);padding-top:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:40px;align-items:start}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--soft);font-weight:600}
+td:last-child{font-variant-numeric:tabular-nums}
+.tab{overflow-x:auto}
+footer{margin-top:80px;border-top:1px solid var(--line);padding:24px 0 48px;color:var(--soft);font-size:15px}
+@media(max-width:1100px){.sheet>svg{display:none}}
+@media(max-width:640px){.sheet{padding:36px 22px 44px}.coord{display:none}section{padding-top:52px}}
+.etapes{columns:2 300px;column-gap:48px;padding:0;margin:0;list-style:none;counter-reset:n}
+.etapes li{counter-increment:n;break-inside:avoid;display:grid;grid-template-columns:34px 1fr;padding:12px 0;border-bottom:1px solid var(--line)}
+.etapes li::before{content:counter(n);font-weight:700;color:var(--teal)}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px;align-items:start}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<strong><img src="icon.svg" alt="">BornageFlow</strong>
+<a href="guide/guide.html">Guide</a>
+<a href="https://github.com/CliveGIS/bornage_flow">Code source</a>
+<a href="https://github.com/CliveGIS/bornage_flow/issues">Signaler un problème</a>
+</header>
+<main>
+<div class="sheet">
+<svg aria-hidden="true" viewBox="0 0 1000 420" preserveAspectRatio="xMaxYMid slice">
+<g fill="none" stroke-width="3" stroke-linejoin="round">
+<path stroke="#16a34a" d="M742 62l92-14 10 96-96 12zM748 156l96-12 8 104-98 8z"/>
+<path stroke="#dc2626" d="M840 48l104 12-6 92-94-8z"/>
+<path stroke="#ca8a04" d="M844 144l94 8 4 98-90-2z"/>
+<path stroke="#2563eb" d="M754 256l98-8-2 104-90 4zM852 248l90 2 6 96-98 6z"/>
+</g></svg>
+<h1>Du fichier DAT au terrain, dans une seule fenêtre</h1>
+<p class="lead">BornageFlow prépare les parcelles, les envoie sur le téléphone avec QField, puis ajoute chaque nouvelle livraison sans perdre le travail déjà fait.</p>
+<div class="actions"><a class="go" href="https://plugins.qgis.org/plugins/bornage_flow/">Voir sur le portail QGIS</a><a href="guide/guide.html">Lire le guide</a><span>Gratuite, QGIS 3.10 à 4.x</span></div>
+</div>
+
+<section>
+<figure><img src="guide/img/apercu.jpg" alt="QGIS : parcelles colorées selon leur statut et fenêtre BornageFlow" width="1500" height="896"><figcaption>Parcelles et noms fictifs, fournis avec l'extension.</figcaption></figure>
+</section>
+
+<section>
+<h2>Neuf onglets, de gauche à droite</h2>
+<ol class="etapes">
+<li><div><h3>Import DAT</h3>Parcelles et bornes en un clic.</div></li>
+<li><div><h3>Bornage légible</h3>Les parcelles à borner, depuis un Excel.</div></li>
+<li><div><h3>État juridique</h3>Nom, prénom, téléphone sur chaque parcelle.</div></li>
+<li><div><h3>Étiquette</h3>Les champs affichés sur la carte.</div></li>
+<li><div><h3>DXF</h3>Ce que contient chaque parcelle.</div></li>
+<li><div><h3>Détails</h3>Vos dessins de terrain.</div></li>
+<li><div><h3>Existant et fonds</h3>Riverains et images satellite.</div></li>
+<li><div><h3>QField</h3>Un ZIP daté, prêt pour les téléphones.</div></li>
+<li><div><h3>Borneurs</h3>Borneur et date de bornage, depuis un Excel.</div></li>
+</ol>
+</section>
+
+<section>
+<h2>Sur le téléphone</h2>
+<p>Le projet s'ouvre dans QField, avec deux boutons de plus. <b>N°</b> trouve une parcelle sur un pavé numérique. <b>Bilan</b> compte les affaires du jour et du mois. Chaque changement de statut est daté tout seul.</p>
+<div class="phones">
+<figure><img src="guide/img/recherche_qfield.png" alt="Recherche d'une parcelle par son numéro dans QField, en mode clair et sombre" loading="lazy"></figure>
+<figure><img src="guide/img/rapport_qfield.png" alt="Bilan du jour et du mois dans QField, en mode clair et sombre" loading="lazy"></figure>
+</div>
+</section>
+
+<section class="two">
+<div><h2>Le plan DXF, compté comme sur le terrain</h2>
+<p>Un poteau est dessiné avec trois traits, un sentier avec ses deux bords. BornageFlow compte les objets : <code>1 PE + 1 SENTIER</code>.</p>
+<p>Un bâtiment qui touche la limite de quelques centimètres ne compte pas chez le voisin, et un ancien plan collé sous le nouveau ne compte pas deux fois.</p></div>
+<div><h2>La livraison suivante ne détruit rien</h2>
+<p>Statuts, observations et téléphones sont conservés. Si une parcelle déjà bornée change de limites ou de contenu, l'extension montre l'avant et l'après, puis vous laisse décider.</p>
+<p>Une copie de sécurité est faite avant chaque remplacement.</p></div>
+</section>
+
+<section>
+<h2>Trois extensions, une suite</h2>
+<div class="tab"><table>
+<tr><th>Extension</th><th>Rôle</th></tr>
+<tr><td><a href="https://clivegis.github.io/calage_flow/">CalageFlow</a></td><td>Plan scanné ou PDF, calé automatiquement</td></tr>
+<tr><td>BornageFlow</td><td>DAT, bornage, terrain avec QField, suivi</td></tr>
+<tr><td><a href="https://clivegis.github.io/GeoParcelle/">GeoParcelle</a></td><td>Recherche, contrôle des limites, mappe, export DAT</td></tr>
+</table></div>
+</section>
+</main>
+<footer>BornageFlow, licence GNU GPL v2 ou ultérieure. Coordonnées en Lambert Nord Maroc (EPSG:26191).</footer>
+</div>
+</body>
+</html>
